@@ -1,0 +1,19 @@
+- [ ] Create a README.md file with project description and instructions
+- [ ] migrate in-script letter configuration to a separate config file
+- [ ] make an analysis script, possibly a jupyter notebook, to parse the config file and run it on a test paragraph to generate the moves it would produce, can visualize most common moves (and sequences of moves), average moves per letter, try and create a cost function
+- [ ] use bootstrap ui framework for styling UI
+- [ ] display key that was pressed in UI (make post endpoint return which letter was pressed)
+  - [ ] possibly in general make post endpoint return the action that was triggered
+- [ ] make a second layer of layers for arrow keys / control keys, tab, etc, caps lock? (toggle or sticky behaviour), numbers
+- [ ] make a second layer of layers for mouse movement / clicks (moves need to keep the current state instead of constantly resetting back to the default state)
+- [ ] in config, allow differet key behaviour:
+  - [ ] toggle (trigger once to turn on, trigger again to turn off)
+  - [ ] sticky (trigger once to turn on, turns off when another key is triggered)
+- [ ] in config, states should be strings instead of numbers, so that they can be more descriptive
+- [ ] show state in UI and the mappings set of that state
+- [ ] be able to have even more powerful capabilities, such as:
+  - [ ] macros (trigger a sequence of key presses with one key)
+  - [ ] openning applications
+  - [ ] running scripts or commands
+- [ ] add a layer of security, such as a password or token, to prevent unauthorized access to the API
+- [ ] show cube battery in UI (https://github.com/cubing/cubing.js/issues?q=is%3Aissue%20state%3Aopen%20battery)

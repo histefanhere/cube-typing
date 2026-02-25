@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Bluetooth Cube → Keystrokes</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <style>
+      :root { color-scheme: dark light; }
+      body { font: 16px/1.4 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; margin: 2rem; }
+      button { font: inherit; padding: .6rem 1rem; }
+      #status { margin-left: .75rem; }
+      .log { margin-top: 1rem; border: 1px solid #ccc; padding: .75rem; max-width: 700px;
+             height: 240px; overflow: auto; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+      .ok { color: #0a0; }
+      .warn { color: #b50; }
+      .muted { color: #666; }
+    </style>
+  </head>
+  <body>
+    <h1>Bluetooth Cube → Keystrokes</h1>
+
+    <p>Click <strong>Connect</strong>, then twist the cube. Each move is POSTed to the server which presses a mapped key.</p>
+
+    <p>
+      <button id="connect">Connect</button>
+      <span id="status" class="muted">Not connected.</span>
+    </p>
+
+    <div class="log" id="log" aria-live="polite"></div>
+
+    <!-- Cube visualizer (twisty-player from cubing.js) -->
+    <script type="module" src="https://cdn.cubing.net/v0/js/cubing/twisty"></script>
+    <div style="margin-top:1rem; display:flex; gap:1rem; align-items:flex-start; flex-wrap:wrap;">
+      <twisty-player id="player" style="width:320px; height:320px;"></twisty-player>
+      <div>
+        <p class="muted">Cube viewer (interactive). Moves from the Bluetooth cube will be posted and attempted
+        to be reflected here.</p>
+
+        <label for="testInput" class="muted">Test typing:</label>
+        <div>
+          <textarea id="testInput" placeholder="Click here and type to test" rows="6"
+            style="width:320px; font-size:1rem; padding:.5rem; margin-top:.25rem; resize:vertical;"></textarea>
+        </div>
+      </div>
+    </div>
+
+    <!-- App logic -->
+    <script type="module" src="/static/app.js"></script>
+  </body>
+</html>
