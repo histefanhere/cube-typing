@@ -2,49 +2,258 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <title>Bluetooth Cube → Keystrokes</title>
+    <title>Cube Typing</title>
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <style>
-      :root { color-scheme: dark light; }
-      body { font: 16px/1.4 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; margin: 2rem; }
-      button { font: inherit; padding: .6rem 1rem; }
-      #status { margin-left: .75rem; }
-      .log { margin-top: 1rem; border: 1px solid #ccc; padding: .75rem; max-width: 700px;
-             height: 240px; overflow: auto; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
-      .ok { color: #0a0; }
-      .warn { color: #b50; }
-      .muted { color: #666; }
+      :root {
+        color-scheme: dark;
+        --bg: #0d1016;
+        --panel: #151a23;
+        --panel-2: #1b212c;
+        --border: #262d3a;
+        --text: #e6e9ef;
+        --muted: #8b93a5;
+        --faint: #5b6375;
+        --accent: #5aa9ff;
+        --accent-soft: rgba(90, 169, 255, .14);
+        --good: #3ccf8e;
+        --warn: #f0a646;
+        --bad: #f06a6a;
+        --layer: #b48cff;
+        --radius: 12px;
+        --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+      }
+      * { box-sizing: border-box; }
+      html, body { height: 100%; margin: 0; }
+      body {
+        background: var(--bg);
+        color: var(--text);
+        font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        display: flex; flex-direction: column;
+        overflow: hidden;
+      }
+
+      /* ---------- header ---------- */
+      header {
+        display: flex; align-items: center; gap: 1rem;
+        padding: .7rem 1.25rem;
+        border-bottom: 1px solid var(--border);
+        background: var(--panel);
+      }
+      header h1 { font-size: 1.05rem; font-weight: 650; margin: 0; letter-spacing: .01em; }
+      header h1 span { color: var(--muted); font-weight: 400; }
+      .spacer { flex: 1; }
+      .pill {
+        display: inline-flex; align-items: center; gap: .45rem;
+        padding: .3rem .7rem; border-radius: 999px;
+        background: var(--panel-2); border: 1px solid var(--border);
+        font-size: .82rem; color: var(--muted);
+      }
+      .pill strong { color: var(--text); font-weight: 600; font-family: var(--mono); }
+      .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); }
+      .dot.ok { background: var(--good); box-shadow: 0 0 8px var(--good); }
+      .dot.busy { background: var(--warn); animation: pulse 1s infinite; }
+      .dot.err { background: var(--bad); }
+      @keyframes pulse { 50% { opacity: .3; } }
+      button {
+        font: inherit; font-weight: 600; cursor: pointer;
+        padding: .45rem 1rem; border-radius: 8px;
+        border: 1px solid transparent; background: var(--accent); color: #06101f;
+      }
+      button:disabled { cursor: default; background: var(--panel-2); color: var(--muted); border-color: var(--border); }
+      button.ghost {
+        background: transparent; color: var(--muted); border-color: var(--border);
+        padding: .15rem .55rem; font-size: .75rem; font-weight: 500;
+      }
+      button.ghost:hover { color: var(--text); border-color: var(--faint); }
+
+      /* ---------- grid ---------- */
+      main {
+        flex: 1; min-height: 0;
+        display: grid; gap: 12px; padding: 12px;
+        grid-template-columns: minmax(300px, 1fr) minmax(420px, 1.5fr) minmax(280px, 1fr);
+        grid-template-rows: minmax(0, 1fr);
+      }
+      .col { display: flex; flex-direction: column; gap: 12px; min-height: 0; min-width: 0; }
+      .panel {
+        background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);
+        display: flex; flex-direction: column; min-height: 0; overflow: hidden;
+      }
+      .panel > h2 {
+        display: flex; align-items: center; gap: .5rem;
+        margin: 0; padding: .6rem .9rem;
+        font-size: .72rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase;
+        color: var(--muted); border-bottom: 1px solid var(--border);
+      }
+      .panel > h2 .count { font-family: var(--mono); color: var(--faint); letter-spacing: 0; text-transform: none; }
+      .panel > h2 .spacer { flex: 1; }
+      .panel > h2 .count.layer-name { color: var(--layer); }
+      .grow { flex: 1; }
+
+      /* ---------- cube ---------- */
+      .cube-stage {
+        flex: 1; min-height: 220px; position: relative;
+        background:
+          radial-gradient(ellipse at 50% 45%, rgba(90,169,255,.16), transparent 60%),
+          radial-gradient(ellipse at 50% 110%, rgba(180,140,255,.12), transparent 55%),
+          var(--panel);
+      }
+      .cube-stage twisty-player { position: absolute; inset: 0; width: 100%; height: 100%; }
+      .last-move {
+        position: absolute; left: .9rem; bottom: .7rem; pointer-events: none;
+        font-family: var(--mono); font-size: 2rem; font-weight: 700; color: var(--text);
+        opacity: .9; transition: opacity .6s;
+      }
+      .last-move small { display: block; font-size: .7rem; font-weight: 400; color: var(--muted); letter-spacing: .06em; }
+
+      /* mapping diagram (cube net) */
+      .mapping-net { padding: .6rem .75rem .75rem; }
+      .mapping-net svg { display: block; width: 100%; height: auto; max-height: 38vh; }
+      .net-half { fill: var(--panel-2); stroke: transparent; stroke-width: 1.5; transition: fill .25s, stroke .25s; }
+      .net-half.hit { fill: rgba(90,169,255,.28); stroke: var(--accent); transition: none; }
+      .net-face { fill: none; stroke-width: 2; }
+      .net-face-label { font: 700 11px var(--mono); }
+      .net-div { stroke: var(--border); stroke-width: 1; }
+      .net-mv { font: 650 10px var(--mono); fill: var(--text); }
+      .net-arrow { fill: none; stroke-width: 2.25; stroke-linecap: round; }
+      .net-out { font: 650 22px var(--mono); fill: var(--text); }
+      .net-out.is-layer { font-size: 11px; font-weight: 500; fill: var(--layer); }
+      .net-out.unmapped { fill: var(--faint); }
+
+      /* ---------- typing ---------- */
+      .typing { flex: 1.3; }
+      #testInput {
+        flex: 1; width: 100%; resize: none; border: 0; outline: none;
+        padding: 1.1rem 1.25rem; background: transparent; color: var(--text);
+        font: 1.35rem/1.6 var(--mono); caret-color: var(--accent);
+      }
+      #testInput::placeholder { color: var(--faint); }
+      .typing:focus-within { border-color: rgba(90,169,255,.55); box-shadow: 0 0 0 3px rgba(90,169,255,.1); }
+
+      .stats { display: grid; grid-template-columns: repeat(4, 1fr); border-bottom: 1px solid var(--border); }
+      .stat { padding: .7rem .9rem; border-right: 1px solid var(--border); }
+      .stat:last-child { border-right: 0; }
+      .stat .label { font-size: .7rem; color: var(--muted); text-transform: uppercase; letter-spacing: .07em; }
+      .stat .value { font-size: 1.6rem; font-weight: 650; font-variant-numeric: tabular-nums; line-height: 1.2; }
+      .stat .value small { font-size: .8rem; color: var(--muted); font-weight: 400; margin-left: .2rem; }
+      .stat.hero .value { color: var(--accent); font-size: 2rem; }
+
+      .chart-wrap { flex: 1; position: relative; min-height: 140px; }
+      #wpmChart { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+      .tooltip {
+        position: absolute; pointer-events: none; display: none;
+        background: var(--panel-2); border: 1px solid var(--border); border-radius: 6px;
+        padding: .25rem .5rem; font-size: .75rem; white-space: nowrap;
+        box-shadow: 0 4px 14px rgba(0,0,0,.4);
+      }
+      .tooltip b { font-variant-numeric: tabular-nums; }
+
+      /* ---------- logs ---------- */
+      .log {
+        flex: 1; overflow: auto; padding: .35rem 0;
+        font: .8rem/1.55 var(--mono);
+      }
+      .log .row { display: flex; gap: .6rem; padding: 0 .9rem; }
+      .log .row:hover { background: var(--panel-2); }
+      .log .t { color: var(--faint); flex: none; }
+      .log .msg { min-width: 0; overflow-wrap: anywhere; }
+      .log .empty { color: var(--faint); padding: .3rem .9rem; font-family: system-ui, sans-serif; }
+      .tag {
+        display: inline-block; padding: 0 .4rem; border-radius: 4px; font-size: .72rem;
+        background: var(--panel-2); border: 1px solid var(--border);
+      }
+      .tag.key { color: var(--text); }
+      .tag.layer { color: var(--layer); border-color: rgba(180,140,255,.35); }
+      .tag.none { color: var(--faint); }
+      .tag.error { color: var(--bad); }
+      .mv-name { display: inline-block; min-width: 2.2em; font-weight: 650; }
+      .arrow { color: var(--faint); }
+      .ok { color: var(--good); }
+      .warn { color: var(--warn); }
+      .err { color: var(--bad); }
+      .muted { color: var(--muted); }
+      .layer-name { color: var(--layer); }
+
+      @media (max-width: 1100px) {
+        body { overflow: auto; }
+        main { grid-template-columns: 1fr 1fr; grid-template-rows: auto; }
+        .col.logs { grid-column: 1 / -1; }
+        .col.logs .panel { min-height: 220px; }
+      }
+      @media (max-width: 720px) {
+        main { grid-template-columns: 1fr; }
+      }
     </style>
+    <script type="module" src="https://cdn.cubing.net/v0/js/cubing/twisty"></script>
   </head>
   <body>
-    <h1>Bluetooth Cube → Keystrokes</h1>
+    <header>
+      <h1>Cube Typing <span>· Rubik's Cube → keystrokes</span></h1>
+      <div class="spacer"></div>
+      <div class="pill" title="Active mapping layer">Layer <strong id="layerPill">—</strong></div>
+      <div class="pill"><span class="dot" id="statusDot"></span><span id="status">Not connected</span></div>
+      <button id="connect">Connect cube</button>
+    </header>
 
-    <p>Click <strong>Connect</strong>, then twist the cube. Each move is POSTed to the server which presses a mapped key.</p>
-
-    <p>
-      <button id="connect">Connect</button>
-      <span id="status" class="muted">Not connected.</span>
-    </p>
-
-    <div class="log" id="log" aria-live="polite"></div>
-
-    <!-- Cube visualizer (twisty-player from cubing.js) -->
-    <script type="module" src="https://cdn.cubing.net/v0/js/cubing/twisty"></script>
-    <div style="margin-top:1rem; display:flex; gap:1rem; align-items:flex-start; flex-wrap:wrap;">
-      <twisty-player id="player" style="width:320px; height:320px;"></twisty-player>
-      <div>
-        <p class="muted">Cube viewer (interactive). Moves from the Bluetooth cube will be posted and attempted
-        to be reflected here.</p>
-
-        <label for="testInput" class="muted">Test typing:</label>
-        <div>
-          <textarea id="testInput" placeholder="Click here and type to test" rows="6"
-            style="width:320px; font-size:1rem; padding:.5rem; margin-top:.25rem; resize:vertical;"></textarea>
+    <main>
+      <!-- left: cube + mapping -->
+      <section class="col">
+        <div class="panel grow">
+          <h2>Live cube</h2>
+          <div class="cube-stage">
+            <twisty-player id="player"
+              background="none"
+              control-panel="none"
+              hint-facelets="none"
+              camera-distance="5.6"></twisty-player>
+            <div class="last-move" id="lastMove"><small>LAST MOVE</small>—</div>
+          </div>
         </div>
-      </div>
-    </div>
+        <div class="panel">
+          <h2>Mapping <span class="layer-name count" id="mappingLayer"></span></h2>
+          <div class="mapping-net" id="mappingNet"></div>
+        </div>
+      </section>
 
-    <!-- App logic -->
+      <!-- middle: typing + wpm -->
+      <section class="col">
+        <div class="panel typing">
+          <h2>Typing test <span class="spacer"></span><button class="ghost" id="clearText">Clear</button></h2>
+          <textarea id="testInput" spellcheck="false" autocomplete="off"
+            placeholder="Connect the cube, click here, and start twisting…"></textarea>
+        </div>
+        <div class="panel">
+          <h2>Speed <span class="count">rolling 10 s window · 5 chars = 1 word</span><span class="spacer"></span><button class="ghost" id="resetStats">Reset</button></h2>
+          <div class="stats">
+            <div class="stat hero"><div class="label">WPM (10 s)</div><div class="value" id="statWpm">0</div></div>
+            <div class="stat"><div class="label">Peak</div><div class="value" id="statPeak">0</div></div>
+            <div class="stat"><div class="label">Chars typed</div><div class="value" id="statChars">0</div></div>
+            <div class="stat"><div class="label">Moves / char</div><div class="value" id="statMpc">—</div></div>
+          </div>
+          <div class="chart-wrap" id="chartWrap">
+            <canvas id="wpmChart" role="img" aria-label="Words per minute over the last two minutes"></canvas>
+            <div class="tooltip" id="tooltip"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- right: logs -->
+      <section class="col logs">
+        <div class="panel grow">
+          <h2>Moves <span class="count" id="countMoves">0</span><span class="spacer"></span><button class="ghost" data-clear="logMoves">Clear</button></h2>
+          <div class="log" id="logMoves"></div>
+        </div>
+        <div class="panel grow">
+          <h2>Output <span class="count" id="countOutput">0</span><span class="spacer"></span><button class="ghost" data-clear="logOutput">Clear</button></h2>
+          <div class="log" id="logOutput"></div>
+        </div>
+        <div class="panel" style="flex: .7">
+          <h2>System <span class="spacer"></span><button class="ghost" data-clear="logSystem">Clear</button></h2>
+          <div class="log" id="logSystem"></div>
+        </div>
+      </section>
+    </main>
+
     <script type="module" src="/static/app.js"></script>
   </body>
 </html>

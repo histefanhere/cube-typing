@@ -61,26 +61,32 @@ class Session:
 
     """
     Handle a move based on the current state.
+    Returns a dict describing what happened, for display in the UI.
     """
     def handle_move(self, move: str):
+        result = {"move": move, "layer_before": self.current_layer, "action": "none", "value": None}
         try:
             mapping = self.get_move_mapping(move)
-            
+
             if mapping is None:
                 print(f"No mapping found for move {move} on layer {self.current_layer}")
-                return
-            
-            if self.is_layer_switch(mapping):
+            elif self.is_layer_switch(mapping):
                 # Switch to the new layer
                 print(f"Switching from layer {self.current_layer} to layer {mapping}")
                 self.current_layer = mapping
+                result.update(action="layer", value=mapping)
             else:
                 # Press the mapped key
                 print(f"Pressing key: {mapping} for move {move} on layer {self.current_layer}")
                 self.press_key(mapping)
-                
+                result.update(action="key", value=mapping)
+
         except Exception as ex:
             print("something didn't work", ex)
+            result.update(action="error", value=str(ex))
+
+        result["layer"] = self.current_layer
+        return result
 
 session = Session()
 
@@ -89,13 +95,21 @@ session = Session()
 def index():
     return render_template("index.html")
 
+@app.get("/api/config")
+def api_config():
+    return jsonify({
+        "initial_layer": session.config["initial_layer"],
+        "current_layer": session.current_layer,
+        "layers": session.config.get("layers", {}),
+    })
+
 @app.post("/api/move")
 def api_move():
     data = request.get_json(silent=True) or {}
     move = data.get("move", "")
     try:
-        session.handle_move(move)
-        return jsonify({"ok": True})
+        result = session.handle_move(move)
+        return jsonify({"ok": True, **result})
     except Exception as ex:
         print("Error handling move:", ex)
         return jsonify({"ok": False, "error": str(ex)}), 500
