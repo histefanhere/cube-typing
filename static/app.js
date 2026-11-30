@@ -2,6 +2,7 @@ import {
   connectSmartPuzzle,
   debugKeyboardConnect,
 } from "https://cdn.cubing.net/v0/js/cubing/bluetooth";
+import { TOP_100, SNIPPETS } from "./words.js";
 
 const debug = new URL(location.href).searchParams.get("debug-keyboard") === "true";
 const $ = (id) => document.getElementById(id);
@@ -111,6 +112,7 @@ function renderMapping() {
   $("mappingLayer").textContent = currentLayer ?? "";
   if (!config) return;
   renderNet(config.layers[currentLayer] ?? {});
+  renderHint();
 }
 
 /* --- graphical view: unfolded cube net ---------------------------- */
@@ -214,6 +216,7 @@ async function loadConfig() {
     const r = await fetch("/api/config");
     config = await r.json();
     setLayer(config.current_layer);
+    onConfigLoaded();
     sys(["Loaded mapping: ", [Object.keys(config.layers).length + " layers", "muted"], ", start layer ", [config.initial_layer, "layer-name"]]);
   } catch (e) {
     sys("Could not load config: " + (e?.message ?? e), "err");
@@ -327,7 +330,7 @@ connectButton.addEventListener("click", connect);
 /* Typing speed                                                        */
 /* ------------------------------------------------------------------ */
 
-const WINDOW_MS = 10_000;     // rolling WPM window
+let WINDOW_MS = 10_000;       // rolling WPM window (set from settings)
 const SAMPLE_MS = 250;        // chart sample interval
 const HISTORY_MS = 120_000;   // chart span
 const CHARS_PER_WORD = 5;
@@ -347,11 +350,6 @@ testInput.addEventListener("input", (e) => {
   totalChars += n;
   $("statChars").textContent = totalChars;
   updateMovesPerChar();
-});
-
-$("clearText").addEventListener("click", () => {
-  testInput.value = "";
-  testInput.focus();
 });
 
 $("resetStats").addEventListener("click", () => {
@@ -384,6 +382,7 @@ function tick() {
   $("statWpm").textContent = Math.round(wpm);
   $("statPeak").textContent = Math.round(peak);
   drawChart();
+  if (test?.startTime && !test.done) renderLive();
 }
 setInterval(tick, SAMPLE_MS);
 
@@ -522,6 +521,452 @@ canvas.addEventListener("pointermove", (e) => {
 });
 canvas.addEventListener("pointerleave", () => { hoverX = null; drawChart(); });
 new ResizeObserver(drawChart).observe(canvas);
+
+/* ------------------------------------------------------------------ */
+/* Typing test: zen / snippet / words modes                            */
+/* ------------------------------------------------------------------ */
+
+const typingPanel = $("typingPanel");
+const testDisplay = $("testDisplay");
+const resultCard = $("resultCard");
+const hintBar = $("hintBar");
+const liveStats = $("liveStats");
+const snippetSelect = $("snippetSelect");
+const customSnippet = $("customSnippet");
+const settingsPop = $("settingsPop");
+const settingsBtn = $("settingsBtn");
+
+function loadJSON(key, fallback) {
+  try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; }
+}
+
+const DEFAULT_SETTINGS = {
+  mode: "zen", snippet: "fox", custom: "", wordCount: 25,
+  fontSize: "m", windowSec: 10, hint: true, adapt: true, strict: false,
+};
+const settings = { ...DEFAULT_SETTINGS, ...loadJSON("typingSettings", {}) };
+const saveSettings = () => localStorage.setItem("typingSettings", JSON.stringify(settings));
+let pbs = loadJSON("typingPBs", {});
+
+let zenText = "";
+let prevValue = "";
+/** Active test: { target, key, startTime, endTime, ok, bad, startMoves, done, flashUntil } */
+let test = null;
+
+/* --- target text ---------------------------------------------------- */
+
+function typableChars() {
+  if (!config) return null;
+  const set = new Set();
+  for (const layer of Object.values(config.layers)) {
+    for (const v of Object.values(layer)) {
+      if (v === "Key.space") set.add(" ");
+      else if (typeof v === "string" && [...v].length === 1) set.add(v);
+    }
+  }
+  return set;
+}
+
+/** Collapse to one line; optionally lowercase/drop chars the mapping can't produce. */
+function adaptText(text) {
+  text = text.replace(/\s+/g, " ").trim();
+  const ok = settings.adapt && typableChars();
+  if (!ok) return text;
+  let out = "";
+  for (const c of text) {
+    if (ok.has(c)) out += c;
+    else if (ok.has(c.toLowerCase())) out += c.toLowerCase();
+  }
+  return out.replace(/ +/g, " ").trim();
+}
+
+function randomWords(n) {
+  const out = [];
+  while (out.length < n) {
+    const w = TOP_100[Math.floor(Math.random() * TOP_100.length)];
+    if (w !== out[out.length - 1]) out.push(w);
+  }
+  return out.join(" ");
+}
+
+function snippetText() {
+  if (settings.snippet === "custom") return settings.custom;
+  return (SNIPPETS.find((s) => s.id === settings.snippet) ?? SNIPPETS[0]).text;
+}
+
+function testKey(target) {
+  if (settings.mode === "words") return `words:${settings.wordCount}`;
+  return settings.snippet === "custom" ? `custom:${target}` : `snippet:${settings.snippet}`;
+}
+
+/* --- test lifecycle -------------------------------------------------- */
+
+function startTest(target) {
+  resultCard.hidden = true;
+  testInput.value = prevValue = "";
+  testInput.readOnly = false;
+  if (!target) {
+    test = null;
+    testInput.removeAttribute("maxlength");
+  } else {
+    test = { target, key: testKey(target), startTime: null, endTime: null,
+             ok: 0, bad: 0, startMoves: totalMoves, done: false, flashUntil: 0 };
+    testInput.maxLength = target.length;
+  }
+  renderTest();
+}
+
+/** New text: fresh random words, or the selected snippet. */
+function freshTest() {
+  if (settings.mode === "zen") return;
+  startTest(adaptText(settings.mode === "words" ? randomWords(settings.wordCount) : snippetText()));
+}
+
+/** Tab / Restart / Enter-after-finish. Words mode reshuffles; snippet repeats. */
+function restartTest() {
+  if (settings.mode === "zen") {
+    testInput.value = zenText = "";
+    renderTest();
+  } else if (settings.mode === "words" || !test) {
+    freshTest();
+  } else {
+    startTest(test.target);
+  }
+  testInput.focus();
+}
+
+function setMode(mode) {
+  if (settings.mode === "zen") zenText = testInput.value;
+  settings.mode = mode;
+  saveSettings();
+  updateSettingsUI();
+  if (mode === "zen") {
+    test = null;
+    resultCard.hidden = true;
+    testInput.readOnly = false;
+    testInput.removeAttribute("maxlength");
+    testInput.value = zenText;
+    renderTest();
+  } else {
+    freshTest();
+  }
+  testInput.focus();
+}
+
+function onConfigLoaded() {
+  // Re-fit the text now that we know which characters the cube can type.
+  if (settings.mode !== "zen" && !test?.startTime) freshTest();
+}
+
+testInput.addEventListener("input", () => {
+  if (settings.mode === "zen") { renderLive(); return; }
+  if (!test || test.done) return;
+  const t = test.target;
+  let v = testInput.value;
+
+  if (v.length > prevValue.length && v.startsWith(prevValue)) {
+    test.startTime ??= performance.now();
+    let accepted = prevValue;
+    for (let i = prevValue.length; i < v.length && i < t.length; i++) {
+      if (v[i] === t[i]) test.ok++;
+      else {
+        test.bad++;
+        if (settings.strict) {
+          test.flashUntil = performance.now() + 250;
+          setTimeout(renderTest, 260);
+          break;
+        }
+      }
+      accepted += v[i];
+    }
+    if (accepted !== v) testInput.value = v = accepted;
+  }
+  prevValue = v;
+  if (v.length >= t.length) finishTest();
+  renderTest();
+});
+
+testInput.addEventListener("keydown", (e) => {
+  if (settings.mode === "zen") return;
+  if (e.key === "Tab") {
+    e.preventDefault();
+    restartTest();
+  } else if (e.key === "Enter") {
+    e.preventDefault();             // tests are single-line
+    if (test?.done) restartTest();
+  } else if (["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"].includes(e.key)) {
+    e.preventDefault();             // keep the caret at the end
+  }
+});
+
+function correctChars() {
+  const v = testInput.value, t = test.target;
+  let n = 0;
+  for (let i = 0; i < v.length; i++) if (v[i] === t[i]) n++;
+  return n;
+}
+
+function finishTest() {
+  test.done = true;
+  test.endTime = performance.now();
+  testInput.readOnly = true;
+
+  const mins = (test.endTime - test.startTime) / 60_000;
+  const typedLen = testInput.value.length;
+  const wpm = correctChars() / CHARS_PER_WORD / mins;
+  const raw = (test.ok + test.bad) / CHARS_PER_WORD / mins;
+  const acc = test.ok / Math.max(1, test.ok + test.bad);
+  const moves = totalMoves - test.startMoves;
+  const mpc = typedLen ? moves / typedLen : 0;
+
+  const prev = pbs[test.key];
+  const isPb = prev == null || wpm > prev;
+  if (isPb) {
+    pbs[test.key] = wpm;
+    localStorage.setItem("typingPBs", JSON.stringify(pbs));
+  }
+
+  const label = settings.mode === "words" ? `${settings.wordCount} words`
+    : settings.snippet === "custom" ? "custom snippet"
+    : (SNIPPETS.find((s) => s.id === settings.snippet)?.name ?? "snippet");
+  sys([["Test done ", "ok"], [label, "muted"], `  ${wpm.toFixed(0)} wpm · ${(acc * 100).toFixed(0)}% acc · ${mpc.toFixed(2)} moves/char`, isPb && prev != null ? ["  new best!", "ok"] : ""]);
+
+  const stat = (name, value) => `<div><div class="label">${name}</div><div class="value">${value}</div></div>`;
+  resultCard.innerHTML = `
+    <div class="pb">${prev == null ? "First result for this test" : isPb ? "New personal best!" : `Best: ${prev.toFixed(0)} wpm`}</div>
+    <div class="big">${wpm.toFixed(0)}<small>wpm</small></div>
+    <div class="grid">
+      ${stat("Raw", raw.toFixed(0))}
+      ${stat("Accuracy", (acc * 100).toFixed(0) + "%")}
+      ${stat("Time", (mins * 60).toFixed(1) + "s")}
+      ${stat("Moves", moves)}
+      ${stat("Moves / char", mpc.toFixed(2))}
+    </div>
+    <div class="actions">
+      <button id="nextBtn">${settings.mode === "words" ? "Next test" : "Again"}</button>
+      ${settings.mode === "words" ? `<button class="ghost" id="repeatBtn">Repeat these words</button>` : ""}
+      <span class="muted">Enter or Tab to continue</span>
+    </div>`;
+  resultCard.hidden = false;
+  $("nextBtn").addEventListener("click", restartTest);
+  $("repeatBtn")?.addEventListener("click", () => { startTest(test.target); testInput.focus(); });
+}
+
+/* --- rendering ------------------------------------------------------- */
+
+function renderTest() {
+  renderLive();
+  renderHint();
+  if (settings.mode === "zen") return;
+
+  if (!test) {
+    testDisplay.innerHTML = `<span class="muted">${settings.snippet === "custom"
+      ? "Type your own text in the box above to start."
+      : "Nothing to type with the current settings."}</span>`;
+    return;
+  }
+
+  const t = test.target, v = testInput.value;
+  const flash = performance.now() < test.flashUntil;
+  const frag = document.createDocumentFragment();
+  let word = null;
+  for (let i = 0; i < t.length; i++) {
+    if (!word) {
+      word = document.createElement("span");
+      word.className = "word";
+      frag.appendChild(word);
+    }
+    let cls = "ch";
+    if (i < v.length) cls += v[i] === t[i] ? " ok" : " err";
+    if (t[i] === " ") cls += " sp";
+    if (i === v.length && !test.done) cls += " cur" + (flash ? " err" : "");
+    const span = document.createElement("span");
+    span.className = cls;
+    span.textContent = t[i];
+    word.appendChild(span);
+    if (t[i] === " ") word = null;
+  }
+  testDisplay.replaceChildren(frag);
+  testDisplay.querySelector(".cur")?.scrollIntoView({ block: "nearest" });
+}
+
+function renderLive() {
+  const item = (value, name) => `<span><b>${value}</b> ${name}</span>`;
+  if (settings.mode === "zen") {
+    const v = testInput.value;
+    const words = v.trim() ? v.trim().split(/\s+/).length : 0;
+    liveStats.innerHTML = item(v.length, "chars") + item(words, "words");
+    return;
+  }
+  if (!test) { liveStats.innerHTML = ""; return; }
+
+  const v = testInput.value, t = test.target;
+  const end = test.endTime ?? performance.now();
+  const secs = test.startTime ? (end - test.startTime) / 1000 : 0;
+  const progress = settings.mode === "words"
+    ? item(`${v.split(" ").length - 1 + (v.length >= t.length ? 1 : 0)}/${t.split(" ").length}`, "words")
+    : item(`${v.length}/${t.length}`, "chars");
+  const acc = test.ok + test.bad ? Math.round((test.ok / (test.ok + test.bad)) * 100) + "%" : "—";
+  const wpm = secs > 1 || (test.done && secs > 0) ? Math.round(correctChars() / CHARS_PER_WORD / (secs / 60)) : "—";
+  liveStats.innerHTML = item(secs.toFixed(1) + "s", "") + progress + item(acc, "acc") + item(wpm, "wpm");
+}
+
+/* --- next-move hint -------------------------------------------------- */
+
+/** Shortest move sequence from `fromLayer` that produces `key`, via layer switches. */
+function findPath(fromLayer, key) {
+  if (!config || !fromLayer) return null;
+  const seen = new Set([fromLayer]);
+  const queue = [[fromLayer, []]];
+  while (queue.length) {
+    const [layer, path] = queue.shift();
+    const map = config.layers[layer] ?? {};
+    for (const mv of MOVES) if (map[mv] === key) return [...path, { mv }];
+    for (const mv of MOVES) {
+      const to = map[mv];
+      if (to != null && to in config.layers && !seen.has(to)) {
+        seen.add(to);
+        queue.push([to, [...path, { mv, to }]]);
+      }
+    }
+  }
+  return null;
+}
+
+function nextKey() {
+  const v = testInput.value, t = test.target;
+  for (let i = 0; i < v.length; i++) {
+    if (v[i] !== t[i]) return { key: "Key.backspace", label: "⌫", fix: true };
+  }
+  const c = t[v.length];
+  return c === " " ? { key: "Key.space", label: "␣" } : { key: c, label: c };
+}
+
+function kbd(text, cls = "", title = "") {
+  const k = document.createElement("span");
+  k.className = "kbd " + cls;
+  k.textContent = text;
+  if (title) k.title = title;
+  return k;
+}
+
+function renderHint() {
+  const show = settings.hint && settings.mode !== "zen" && test && !test.done;
+  hintBar.hidden = !show;
+  let first = null;
+  if (show) {
+    const nk = nextKey();
+    const muted = (text) => Object.assign(document.createElement("span"), { textContent: text });
+    hintBar.replaceChildren(muted("Next"), kbd(nk.label, "target"), muted(nk.fix ? "to fix the mistake:" : ""));
+    const path = findPath(currentLayer, nk.key);
+    if (!path) {
+      hintBar.appendChild(muted(config ? `can't be typed from layer ${currentLayer}` : "loading mapping…"));
+    } else {
+      path.forEach((step, i) => {
+        if (i) hintBar.appendChild(muted("→"));
+        hintBar.appendChild(kbd(step.mv, step.to ? "layer" : "", step.to ? `switch to layer ${step.to}` : ""));
+      });
+      first = path[0].mv;
+    }
+  }
+  const net = $("mappingNet");
+  net.querySelectorAll(".net-half.next").forEach((el) => el.classList.remove("next"));
+  if (first) net.querySelector(`.net-half[data-move="${CSS.escape(first)}"]`)?.classList.add("next");
+}
+
+/* --- settings UI ----------------------------------------------------- */
+
+function updateSettingsUI() {
+  const mode = settings.mode;
+  typingPanel.classList.toggle("test-mode", mode !== "zen");
+  typingPanel.classList.toggle("size-s", settings.fontSize === "s");
+  typingPanel.classList.toggle("size-l", settings.fontSize === "l");
+  $("barZen").hidden = mode !== "zen";
+  $("barSnippet").hidden = mode !== "snippet";
+  $("barWords").hidden = mode !== "words";
+  $("restartBtn").textContent = mode === "zen" ? "Clear" : "Restart";
+
+  document.querySelectorAll("#modeSeg button").forEach((b) => b.classList.toggle("active", b.dataset.mode === mode));
+  document.querySelectorAll(".seg[data-setting]").forEach((seg) =>
+    seg.querySelectorAll("button").forEach((b) =>
+      b.classList.toggle("active", String(settings[seg.dataset.setting]) === b.dataset.value)));
+  document.querySelectorAll('input[type="checkbox"][data-setting]').forEach((cb) => (cb.checked = !!settings[cb.dataset.setting]));
+
+  snippetSelect.value = settings.snippet;
+  customSnippet.hidden = settings.snippet !== "custom";
+  if (customSnippet.value !== settings.custom) customSnippet.value = settings.custom;
+
+  WINDOW_MS = settings.windowSec * 1000;
+  $("wpmLabel").textContent = `WPM (${settings.windowSec} s)`;
+  $("speedSub").textContent = `rolling ${settings.windowSec} s window · 5 chars = 1 word`;
+}
+
+for (const s of SNIPPETS) snippetSelect.add(new Option(s.name, s.id));
+snippetSelect.add(new Option("Custom…", "custom"));
+
+snippetSelect.addEventListener("change", () => {
+  settings.snippet = snippetSelect.value;
+  saveSettings();
+  updateSettingsUI();
+  freshTest();
+  (settings.snippet === "custom" ? customSnippet : testInput).focus();
+});
+customSnippet.addEventListener("input", () => {
+  settings.custom = customSnippet.value;
+  saveSettings();
+  freshTest();
+});
+customSnippet.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") { e.preventDefault(); testInput.focus(); }
+});
+
+document.querySelectorAll("#modeSeg button").forEach((b) =>
+  b.addEventListener("click", () => setMode(b.dataset.mode)));
+
+document.querySelectorAll(".seg[data-setting]").forEach((seg) =>
+  seg.addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    const key = seg.dataset.setting;
+    settings[key] = typeof DEFAULT_SETTINGS[key] === "number" ? Number(b.dataset.value) : b.dataset.value;
+    saveSettings();
+    updateSettingsUI();
+    if (key === "wordCount") { freshTest(); testInput.focus(); }
+  }));
+
+document.querySelectorAll('input[type="checkbox"][data-setting]').forEach((cb) =>
+  cb.addEventListener("change", () => {
+    settings[cb.dataset.setting] = cb.checked;
+    saveSettings();
+    if (cb.dataset.setting === "adapt") freshTest();
+    else renderTest();
+  }));
+
+function setSettingsOpen(open) {
+  settingsPop.hidden = !open;
+  settingsBtn.setAttribute("aria-expanded", String(open));
+}
+settingsBtn.addEventListener("click", (e) => {
+  e.stopPropagation();
+  setSettingsOpen(settingsPop.hidden);
+});
+document.addEventListener("click", (e) => {
+  if (!settingsPop.hidden && !settingsPop.contains(e.target)) setSettingsOpen(false);
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !settingsPop.hidden) { setSettingsOpen(false); testInput.focus(); }
+});
+
+$("resetPbs").addEventListener("click", () => {
+  pbs = {};
+  localStorage.removeItem("typingPBs");
+  sys("Personal bests cleared.", "muted");
+});
+$("restartBtn").addEventListener("click", restartTest);
+testDisplay.addEventListener("click", () => testInput.focus());
+
+updateSettingsUI();
+setMode(settings.mode);
 
 /* ------------------------------------------------------------------ */
 
