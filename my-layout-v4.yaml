@@ -1,0 +1,74 @@
+# My Layout v4
+# Changing things up completely to manually optimize for the
+# monkeytype 200 english words list, and keeping in mind my personal preferences
+#
+# space <-> r       # putting space in the best spot
+# e <-> i           # putting e in the second best
+# t <-> r           # putting t in a better spot
+# l -> n -> i -> l
+#   bring l to main layer
+#   take n of an F turn
+#   push i away because it's not in the word list often
+#   
+# h -> s -> g -> h
+#
+# actually, h <-> l swap so h is on the front
+#
+# i -> bottom row R, was blank
+#
+# lets go all the way then...
+# d -> y -> top row F
+# x <-> g swap
+# z <-> y swap
+# q <-> b swap
+# 
+# z <-> v swap
+# x <-> k swap 
+# 
+# states = ["top_row", "middle_row", "bottom_row"]
+# moves = ["D", "L'", "L", "F'", "B", "B'", "F", "R'", "R", "D'"]
+port: 8000
+open_tab_on_start: true
+initial_layer: middle_row
+layers:
+  top_row:
+    R:  'd'
+    R': 'u'
+    L:  'f'
+    L': 'w'
+    F:  'v'
+    F': 'p'
+    D:  'b'
+    D': 'Key.backspace'
+    U:  middle_row
+    U': '.'
+    B': 'j'
+    B:  'q'
+
+  middle_row:
+    R:  'e' #####
+    R': 'n' #####
+    L:  't' #####
+    L': 'Key.space' #####
+    F:  'h' #####
+    F': 'r' ####
+    D:  'a'  ######
+    D': 'o'  ######
+    U:  bottom_row #####
+    U': top_row #######
+    B': 'l' #####
+    B:  's' #####
+  
+  bottom_row:
+    R:  'i'
+    R': 'm'
+    L:  'c'
+    L': 'g'
+    F:  'k'
+    F': 'Key.tab'
+    D:  'y'
+    D': 'Key.enter'
+    U:  '.'
+    U': middle_row
+    B': 'x'
+    B:  'z'

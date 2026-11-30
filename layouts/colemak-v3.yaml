@@ -1,0 +1,52 @@
+# Colemak Layout v3
+# fix the main inefficiency of colemak v2 by moving space to the default layer
+# this will mean it no longer follows the colemak keyboard layout
+# key movements: space -> s -> m -> space
+#
+# states = ["top_row", "middle_row", "bottom_row"]
+# moves = ["D", "L'", "L", "F'", "B", "B'", "F", "R'", "R", "D'"]
+port: 8000
+open_tab_on_start: true
+initial_layer: middle_row
+layers:
+  top_row:
+    R:  'y'
+    R': 'u'
+    L:  'f'
+    L': 'w'
+    F:  'l'
+    F': 'p'
+    D:  'q'
+    D': 'Key.backspace'
+    U:  middle_row
+    U': '.'
+    B': 'j'
+    B:  'b'
+
+  middle_row:
+    R:  'i'
+    R': 'e'
+    L:  'Key.space'
+    L': 'r'
+    F:  'n'
+    F': 't'
+    D:  'a'
+    D': 'o'
+    U:  bottom_row
+    U': top_row
+    B': 's'
+    B:  'g'
+  
+  bottom_row:
+    R:  '.'
+    R': 'm'
+    L:  'c'
+    L': 'x'
+    F:  'h'
+    F': 'd'
+    D:  'z'
+    D': 'Key.enter'
+    U:  '.'
+    U': middle_row
+    B': 'k'
+    B:  'v'

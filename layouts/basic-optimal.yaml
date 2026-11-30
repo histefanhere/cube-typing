@@ -1,0 +1,45 @@
+port: 8000
+open_tab_on_start: true
+initial_layer: optimal
+layers:
+  optimal_left:
+    R:  'f'
+    R': 'l'
+    B:  '.'
+    B': 'q'
+    L:  'c'
+    L': 'm'
+    F:  'b'
+    F': 'y'
+    D': 'j'
+    D:  'v'
+    U':  optimal
+    U:  '.'
+
+  optimal:
+    R:  'Key.space'
+    R': 'e'
+    B:  'Key.backspace'
+    B': 'r'
+    L:  'o'
+    L': 't'
+    F:  'a'
+    F': 'h'
+    D': 'i'
+    D:  'n'
+    U': optimal_right
+    U:  optimal_left
+
+  optimal_right:
+    R:  'd'
+    R': 's'
+    B:  'z'
+    B': 'Key.enter'
+    L:  'w'
+    L': 'u'
+    F:  'p'
+    F': 'g'
+    D': 'x'
+    D:  'k'
+    U': '.'
+    U:  optimal

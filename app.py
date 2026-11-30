@@ -19,7 +19,7 @@ def press(button):
 
 class Session:
     def __init__(self):
-        config_path = os.path.join(os.path.dirname(__file__), 'config-colemak.yaml')
+        config_path = os.path.join(os.path.dirname(__file__), 'my-layout-v4.yaml')
         with open(config_path, 'r') as file:
             self.config = yaml.safe_load(file)
 
@@ -45,7 +45,8 @@ class Session:
             special_keys = {
                 'backspace': Key.backspace,
                 'space': Key.space,
-                'enter': Key.enter
+                'enter': Key.enter,
+                'tab': Key.tab
             }
             key_name = key_str.split('.')[1]
             if key_name in special_keys:

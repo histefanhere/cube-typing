@@ -1,5 +1,5 @@
 - [ ] Create a README.md file with project description and instructions
-- [ ] migrate in-script letter configuration to a separate config file
+- [X] migrate in-script letter configuration to a separate config file
 - [ ] make an analysis script, possibly a jupyter notebook, to parse the config file and run it on a test paragraph to generate the moves it would produce, can visualize most common moves (and sequences of moves), average moves per letter, try and create a cost function
 - [ ] use bootstrap ui framework for styling UI
 - [ ] display key that was pressed in UI (make post endpoint return which letter was pressed)
@@ -17,3 +17,4 @@
   - [ ] running scripts or commands
 - [ ] add a layer of security, such as a password or token, to prevent unauthorized access to the API
 - [ ] show cube battery in UI (https://github.com/cubing/cubing.js/issues?q=is%3Aissue%20state%3Aopen%20battery)
+- [ ] Use the quaternion orientation data from some cubes (my GoCube only) to map to a different set of states when the cube is in a certain orientation

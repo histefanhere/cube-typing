@@ -1,0 +1,58 @@
+# Colemak Layout v2
+# direct key positions from the keyboard layout (matrix version), no repositions
+# hence keeps the same layout as v1
+# uses a better fingering layout
+# makes top layer switch instead of front
+#
+# results: still not perfect because space is on a second layer but is
+# by far the most common character to type
+# the frequency chart is actually exactly the same as v1
+# but the bigrams are much easier to execute so should be faster
+#
+# states = ["top_row", "middle_row", "bottom_row"]
+# moves = ["D", "L'", "L", "F'", "B", "B'", "F", "R'", "R", "D'"]
+port: 8000
+open_tab_on_start: true
+initial_layer: middle_row
+layers:
+  top_row:
+    R:  'y'
+    R': 'u'
+    L:  'f'
+    L': 'w'
+    F:  'l'
+    F': 'p'
+    D:  'q'
+    D': 'Key.backspace'
+    U:  middle_row
+    U': '.'
+    B': 'j'
+    B:  'b'
+
+  middle_row:
+    R:  'i'
+    R': 'e'
+    L:  's'
+    L': 'r'
+    F:  'n'
+    F': 't'
+    D:  'a'
+    D': 'o'
+    U:  bottom_row
+    U': top_row
+    B': 'm'
+    B:  'g'
+  
+  bottom_row:
+    R:  '.'
+    R': 'Key.space'
+    L:  'c'
+    L': 'x'
+    F:  'h'
+    F': 'd'
+    D:  'z'
+    D': 'Key.enter'
+    U:  '.'
+    U': middle_row
+    B': 'k'
+    B:  'v'

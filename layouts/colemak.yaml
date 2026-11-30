@@ -1,0 +1,50 @@
+# Colemak Layout v1
+# direct key positions from the keyboard layout (matrix version), no repositions
+# uses my initial guess for the best fingering layout which put a lot of emphasis on F esp since space was on another layer
+# states = ["top_row", "middle_row", "bottom_row"]
+# moves = ["D", "L'", "L", "U'", "B'", "B", "U", "R'", "R", "D'"]
+port: 8000
+open_tab_on_start: true
+initial_layer: middle_row
+layers:
+  top_row:
+    R:  'y'
+    R': 'u'
+    L:  'f'
+    L': 'w'
+    U:  'l'
+    U': 'p'
+    D:  'q'
+    D': 'Key.backspace'
+    F:  middle_row
+    F': '.'
+    B:  'j'
+    B': 'b'
+
+  middle_row:
+    R:  'i'
+    R': 'e'
+    L:  's'
+    L': 'r'
+    U:  'n'
+    U': 't'
+    D:  'a'
+    D': 'o'
+    F:  bottom_row
+    F': top_row
+    B:  'm'
+    B': 'g'
+  
+  bottom_row:
+    R:  '.'
+    R': 'Key.space'
+    L:  'c'
+    L': 'x'
+    U:  'h'
+    U': 'd'
+    D:  'z'
+    D': 'Key.enter'
+    F:  '.'
+    F': middle_row
+    B:  'k'
+    B': 'v'
