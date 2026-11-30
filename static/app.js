@@ -297,6 +297,21 @@ function onMove(leaf) {
   player.experimentalAddAlgLeaf(leaf, { animate: true, cancel: true });
 }
 
+/** Reset the on-screen cube to solved, to resync it with a solved physical cube. */
+function resetCubeView() {
+  player.alg = "";
+  player.experimentalSetupAlg = "";
+  const el = $("lastMove");
+  el.replaceChildren();
+  const small = document.createElement("small");
+  small.textContent = "LAST MOVE";
+  el.append(small, "—");
+  el.style.opacity = ".9";
+  sys("Cube view reset to solved.", "muted");
+}
+
+$("resetCube").addEventListener("click", resetCubeView);
+
 /* ------------------------------------------------------------------ */
 /* Connection                                                          */
 /* ------------------------------------------------------------------ */
