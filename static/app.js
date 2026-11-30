@@ -11,6 +11,22 @@ const connectButton = $("connect");
 const statusText = $("status");
 const statusDot = $("statusDot");
 const player = $("player");
+
+// cubing.js draws the cube body with a 30%-opacity black material, which looks
+// solid on a dark page but washed out on a light one. Make it fully opaque.
+// (The material is shared by all cubies, so this also covers rebuilt puzzles.)
+// Wait until the player is defined and has rendered once; asking for the 3D
+// object earlier interferes with the player's own setup and it never draws.
+customElements.whenDefined("twisty-player")
+  .then(() => new Promise((r) => (document.readyState === "complete" ? r() : addEventListener("load", r, { once: true }))))
+  .then(() => new Promise((r) => setTimeout(r, 300)))
+  .then(() => player.experimentalCurrentThreeJSPuzzleObject())
+  .then((puzzle) => {
+    for (const mesh of puzzle.experimentalFoundationMeshes ?? []) {
+      Object.assign(mesh.material, { opacity: 1, transparent: false, needsUpdate: true });
+    }
+  })
+  .catch((e) => console.warn("Could not make cube body opaque:", e));
 const testInput = $("testInput");
 
 /* ------------------------------------------------------------------ */
@@ -168,7 +184,7 @@ function renderNet(layer) {
 
   for (const [face, [c, r]] of Object.entries(NET_POS)) {
     const x = c * (NET_SIZE + NET_GAP), y = r * (NET_SIZE + NET_GAP);
-    const g = svgEl("g");
+    const g = svgEl("g", { "data-face": face });
     const half = NET_SIZE / 2;
     const clipId = "net-clip-" + face;
     const clip = svgEl("clipPath", { id: clipId });
@@ -195,7 +211,7 @@ function renderNet(layer) {
     g.appendChild(svgEl("line", { class: "net-div", x1: x + 6, x2: x + NET_SIZE - 6, y1: y + half, y2: y + half }));
     g.appendChild(svgEl("rect", { class: "net-face", x, y, width: NET_SIZE, height: NET_SIZE, rx: 8,
       stroke: FACE_COLORS[face], "stroke-opacity": 0.85 }));
-    g.appendChild(svgEl("rect", { x: x + NET_SIZE - 20, y: y + 6, width: 14, height: 14, rx: 3, fill: FACE_COLORS[face] }));
+    g.appendChild(svgEl("rect", { class: "net-swatch", x: x + NET_SIZE - 20, y: y + 6, width: 14, height: 14, rx: 3, fill: FACE_COLORS[face] }));
     g.appendChild(svgEl("text", { class: "net-face-label", x: x + NET_SIZE - 13, y: y + 17, "text-anchor": "middle", fill: "#0d1016" }, face));
     svg.appendChild(g);
   }
@@ -413,13 +429,43 @@ setInterval(tick, SAMPLE_MS);
 const canvas = $("wpmChart");
 const ctx = canvas.getContext("2d");
 const tooltip = $("tooltip");
-const css = getComputedStyle(document.documentElement);
-const COLORS = {
-  line: css.getPropertyValue("--accent").trim(),
-  grid: css.getPropertyValue("--border").trim(),
-  text: css.getPropertyValue("--faint").trim(),
-  surface: css.getPropertyValue("--panel").trim(),
-};
+const COLORS = {};
+function readChartColors() {
+  const css = getComputedStyle(document.documentElement);
+  const v = (name) => css.getPropertyValue(name).trim();
+  Object.assign(COLORS, {
+    line: v("--accent"),
+    grid: v("--border"),
+    text: v("--faint"),
+    surface: v("--panel"),
+    areaTop: `rgba(${v("--accent-rgb")}, .28)`,
+    areaBottom: `rgba(${v("--accent-rgb")}, 0)`,
+  });
+}
+readChartColors();
+
+/* --- light / dark theme toggle --- */
+const themeBtn = $("themeBtn");
+function setThemeButton(theme) {
+  themeBtn.textContent = theme === "light" ? "☾" : "☀";
+  themeBtn.title = theme === "light" ? "Switch to dark mode" : "Switch to light mode";
+}
+setThemeButton(document.documentElement.dataset.theme);
+function applyTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  setThemeButton(theme);
+  readChartColors();
+  drawChart();
+}
+themeBtn.addEventListener("click", () => {
+  const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+  localStorage.setItem("theme", next);
+  applyTheme(next);
+});
+// follow the OS setting until the user picks a theme explicitly
+matchMedia("(prefers-color-scheme: light)").addEventListener("change", (e) => {
+  if (!localStorage.getItem("theme")) applyTheme(e.matches ? "light" : "dark");
+});
 const PAD = { l: 40, r: 14, t: 14, b: 24 };
 let hoverX = null;
 
@@ -474,8 +520,8 @@ function drawChart() {
 
   // area
   const grad = ctx.createLinearGradient(0, PAD.t, 0, h - PAD.b);
-  grad.addColorStop(0, "rgba(90,169,255,.28)");
-  grad.addColorStop(1, "rgba(90,169,255,0)");
+  grad.addColorStop(0, COLORS.areaTop);
+  grad.addColorStop(1, COLORS.areaBottom);
   ctx.beginPath();
   ctx.moveTo(x(samples[0].t), y(0));
   for (const s of samples) ctx.lineTo(x(s.t), y(s.wpm));
