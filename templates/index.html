@@ -279,7 +279,27 @@
         main { grid-template-columns: 1fr; }
       }
     </style>
-    <script type="module" src="https://cdn.cubing.net/v0/js/cubing/twisty"></script>
+    <!-- cubing.js served as its original files from jsDelivr. The import map resolves the
+         bare "cubing/..." and "three/..." imports so every module shares one copy. -->
+    <script type="importmap">
+      {
+        "imports": {
+          "cubing/alg": "https://cdn.jsdelivr.net/npm/cubing@0.66.1/dist/lib/cubing/alg/index.js",
+          "cubing/bluetooth": "https://cdn.jsdelivr.net/npm/cubing@0.66.1/dist/lib/cubing/bluetooth/index.js",
+          "cubing/kpuzzle": "https://cdn.jsdelivr.net/npm/cubing@0.66.1/dist/lib/cubing/kpuzzle/index.js",
+          "cubing/notation": "https://cdn.jsdelivr.net/npm/cubing@0.66.1/dist/lib/cubing/notation/index.js",
+          "cubing/protocol": "https://cdn.jsdelivr.net/npm/cubing@0.66.1/dist/lib/cubing/protocol/index.js",
+          "cubing/puzzle-geometry": "https://cdn.jsdelivr.net/npm/cubing@0.66.1/dist/lib/cubing/puzzle-geometry/index.js",
+          "cubing/puzzles": "https://cdn.jsdelivr.net/npm/cubing@0.66.1/dist/lib/cubing/puzzles/index.js",
+          "cubing/scramble": "https://cdn.jsdelivr.net/npm/cubing@0.66.1/dist/lib/cubing/scramble/index.js",
+          "cubing/search": "https://cdn.jsdelivr.net/npm/cubing@0.66.1/dist/lib/cubing/search/index.js",
+          "cubing/stream": "https://cdn.jsdelivr.net/npm/cubing@0.66.1/dist/lib/cubing/stream/index.js",
+          "cubing/twisty": "https://cdn.jsdelivr.net/npm/cubing@0.66.1/dist/lib/cubing/twisty/index.js",
+          "three/": "https://cdn.jsdelivr.net/npm/three@0.170.0/"
+        }
+      }
+    </script>
+    <script type="module">import "cubing/twisty";</script>
   </head>
   <body>
     <header>

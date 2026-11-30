@@ -1,7 +1,7 @@
 import {
   connectSmartPuzzle,
   debugKeyboardConnect,
-} from "https://cdn.cubing.net/v0/js/cubing/bluetooth";
+} from "cubing/bluetooth";
 import { TOP_100, SNIPPETS } from "./words.js";
 
 const debug = new URL(location.href).searchParams.get("debug-keyboard") === "true";
@@ -317,6 +317,11 @@ async function connect() {
     sys("Connected to puzzle.", "ok");
     testInput.focus();
     puzzle.addAlgLeafListener((e) => onMove(e.latestAlgLeaf));
+
+    // To potentially use in the future - orientation data from the puzzle
+    puzzle.addOrientationListener((e) => {
+      const q = e.quaternion;
+    });
   } catch (err) {
     setStatus("Connection failed", "err");
     connectButton.disabled = false;
