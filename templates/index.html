@@ -223,7 +223,12 @@
           radial-gradient(ellipse at 90% 105%, rgba(var(--layer-rgb), .18), transparent 55%),
           var(--panel);
       }
-      .cube-stage twisty-player { position: absolute; inset: 0; width: 100%; height: 100%; }
+      .cube-view { position: absolute; inset: 0; }
+      .cube-view canvas { display: block; width: 100%; height: 100%; }
+      .cube-tip {
+        position: absolute; right: .8rem; top: .6rem; pointer-events: none;
+        font: 700 .7rem "Nunito", sans-serif; color: var(--faint); letter-spacing: .03em;
+      }
       .last-move {
         position: absolute; left: .9rem; bottom: .7rem; pointer-events: none;
         font: 700 2.3rem/1 var(--display); color: var(--text);
@@ -490,11 +495,11 @@
           "cubing/search": "https://cdn.jsdelivr.net/npm/cubing@0.66.1/dist/lib/cubing/search/index.js",
           "cubing/stream": "https://cdn.jsdelivr.net/npm/cubing@0.66.1/dist/lib/cubing/stream/index.js",
           "cubing/twisty": "https://cdn.jsdelivr.net/npm/cubing@0.66.1/dist/lib/cubing/twisty/index.js",
+          "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
           "three/": "https://cdn.jsdelivr.net/npm/three@0.170.0/"
         }
       }
     </script>
-    <script type="module">import "cubing/twisty";</script>
   </head>
   <body>
     <header>
@@ -515,13 +520,11 @@
       <!-- left: cube + mapping -->
       <section class="col">
         <div class="panel grow c-blue">
-          <h2>Live cube <span class="spacer"></span><button class="ghost" id="resetCube" title="Reset the view to a solved cube. Solve your physical cube first, then click to resync.">✨ Reset to solved</button></h2>
+          <h2>Live cube <span class="spacer"></span><button class="ghost" id="toggleLabels" aria-pressed="true" title="Show what each move types, right on the cube">🏷️ Labels on</button><button class="ghost" id="resetCube" title="Reset the view to a solved cube. Solve your physical cube first, then click to resync.">✨ Reset to solved</button></h2>
           <div class="cube-stage">
-            <twisty-player id="player"
-              background="none"
-              control-panel="none"
-              hint-facelets="none"
-              camera-distance="5.6"></twisty-player>
+            <div class="cube-view" id="cubeView" role="img"
+              aria-label="3D cube showing what each move types on the current layer"></div>
+            <div class="cube-tip">drag to look around · double-click to reset</div>
             <div class="last-move" id="lastMove"><small>LAST MOVE</small>—</div>
           </div>
         </div>

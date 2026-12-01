@@ -3,6 +3,7 @@ import {
   debugKeyboardConnect,
 } from "cubing/bluetooth";
 import { TOP_100, SNIPPETS } from "./words.js";
+import { CubeView } from "./cube3d.js";
 
 const debug = new URL(location.href).searchParams.get("debug-keyboard") === "true";
 const $ = (id) => document.getElementById(id);
@@ -10,23 +11,6 @@ const $ = (id) => document.getElementById(id);
 const connectButton = $("connect");
 const statusText = $("status");
 const statusDot = $("statusDot");
-const player = $("player");
-
-// cubing.js draws the cube body with a 30%-opacity black material, which looks
-// solid on a dark page but washed out on a light one. Make it fully opaque.
-// (The material is shared by all cubies, so this also covers rebuilt puzzles.)
-// Wait until the player is defined and has rendered once; asking for the 3D
-// object earlier interferes with the player's own setup and it never draws.
-customElements.whenDefined("twisty-player")
-  .then(() => new Promise((r) => (document.readyState === "complete" ? r() : addEventListener("load", r, { once: true }))))
-  .then(() => new Promise((r) => setTimeout(r, 300)))
-  .then(() => player.experimentalCurrentThreeJSPuzzleObject())
-  .then((puzzle) => {
-    for (const mesh of puzzle.experimentalFoundationMeshes ?? []) {
-      Object.assign(mesh.material, { opacity: 1, transparent: false, needsUpdate: true });
-    }
-  })
-  .catch((e) => console.warn("Could not make cube body opaque:", e));
 const testInput = $("testInput");
 
 /* ------------------------------------------------------------------ */
@@ -128,6 +112,7 @@ function renderMapping() {
   $("mappingLayer").textContent = currentLayer ?? "";
   if (!config) return;
   renderNet(config.layers[currentLayer] ?? {});
+  cubeView.setMapping(cubeLabels(config.layers[currentLayer] ?? {}));
   renderHint();
 }
 
@@ -139,6 +124,31 @@ const NET_SIZE = 100, NET_GAP = 6;
 const NET_POS = { U: [1, 0], L: [0, 1], F: [1, 1], R: [2, 1], B: [3, 1], D: [1, 2] };
 // cubing.js default sticker colors
 const FACE_COLORS = { U: "#f4f4f4", D: "#ffd23f", F: "#3ccf6e", B: "#3f8cff", R: "#ff4d4d", L: "#ff9a2e" };
+
+/* --- live 3D cube with what each move types drawn on it ------------ */
+const cubeView = new CubeView($("cubeView"), { colors: FACE_COLORS });
+if (debug) window.cubeView = cubeView; // poke at it from the console
+
+/** Label per move for the cube overlay, from a layer's mapping. */
+function cubeLabels(layer) {
+  return Object.fromEntries(MOVES.map((mv) => {
+    const val = layer[mv];
+    if (val == null) return [mv, { text: "", kind: "none" }];
+    // layer names like "bottom_row" read fine as just "bottom" on a small pill
+    if (val in config.layers) return [mv, { text: "→" + shortLayer(val.split(/[_\s-]/)[0]), kind: "layer" }];
+    return [mv, { text: prettyKey(val), kind: "key" }];
+  }));
+}
+
+const labelsBtn = $("toggleLabels");
+function setCubeLabels(show) {
+  cubeView.setLabelsVisible(show);
+  labelsBtn.textContent = show ? "🏷️ Labels on" : "🏷️ Labels off";
+  labelsBtn.setAttribute("aria-pressed", String(show));
+  localStorage.setItem("cubeLabels", show ? "on" : "off");
+}
+setCubeLabels(localStorage.getItem("cubeLabels") !== "off");
+labelsBtn.addEventListener("click", () => setCubeLabels(labelsBtn.getAttribute("aria-pressed") !== "true"));
 
 function svgEl(tag, attrs = {}, text) {
   const e = document.createElementNS(SVG_NS, tag);
@@ -224,6 +234,7 @@ function flashMove(move, layer) {
   setLayer(layer);
   const hits = $("mappingNet").querySelectorAll(`.net-half[data-move="${CSS.escape(move)}"]`);
   hits.forEach((el) => el.classList.add("hit"));
+  cubeView.flash(move);
   setTimeout(() => hits.forEach((el) => el.classList.remove("hit")), 180);
 }
 
@@ -349,13 +360,12 @@ function onMove(leaf) {
   showLastMove(s);
   twistLogo(s);
   postMove(s);
-  player.experimentalAddAlgLeaf(leaf, { animate: true, cancel: true });
+  cubeView.applyMove(s);
 }
 
 /** Reset the on-screen cube to solved, to resync it with a solved physical cube. */
 function resetCubeView() {
-  player.alg = "";
-  player.experimentalSetupAlg = "";
+  cubeView.reset();
   const el = $("lastMove");
   el.replaceChildren();
   const small = document.createElement("small");
@@ -388,7 +398,9 @@ async function connect() {
     testInput.focus();
     puzzle.addAlgLeafListener((e) => onMove(e.latestAlgLeaf));
 
-    // To potentially use in the future - orientation data from the puzzle
+    // Future: cubes with a gyroscope report their orientation here. Feeding it to
+    // cubeView.setOrientation(q) turns the on-screen cube (and its labels) with
+    // the physical one; it still needs a per-brand axis mapping + calibration.
     puzzle.addOrientationListener((e) => {
       const q = e.quaternion;
     });
@@ -495,6 +507,7 @@ function applyTheme(theme) {
   setThemeButton(theme);
   readChartColors();
   drawChart();
+  cubeView.refreshLabels();
 }
 themeBtn.addEventListener("click", () => {
   const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
@@ -1013,6 +1026,7 @@ function renderHint() {
   const net = $("mappingNet");
   net.querySelectorAll(".net-half.next").forEach((el) => el.classList.remove("next"));
   if (first) net.querySelector(`.net-half[data-move="${CSS.escape(first)}"]`)?.classList.add("next");
+  cubeView.setNextMove(first);
 }
 
 /* --- settings UI ----------------------------------------------------- */
