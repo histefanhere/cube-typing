@@ -1,0 +1,145 @@
+{#-
+  nbconvert template for the layout report (used by export_notebook.bat).
+  Same as the default "lab" HTML output, plus styles that make the report
+  read well when printed or saved as PDF.
+-#}
+{%- extends 'lab/index.html.j2' -%}
+
+{%- block html_head_css -%}
+{{ super() }}
+<style type="text/css">
+@media print {
+  @page {
+    margin: 14mm 12mm;
+  }
+
+  html, body {
+    background: #fff !important;
+  }
+
+  body {
+    font-size: 11pt;
+    color: #000;
+  }
+
+  /* MathJax's "Loading ..." status box otherwise shows up on every page */
+  #MathJax_Message {
+    display: none !important;
+  }
+
+  .jp-Notebook {
+    padding: 0 !important;
+  }
+
+  /* ----- Headings: never leave one stranded at the bottom of a page ----- */
+  .jp-RenderedMarkdown h1,
+  .jp-RenderedMarkdown h2,
+  .jp-RenderedMarkdown h3 {
+    break-after: avoid;
+    page-break-after: avoid;
+    break-inside: avoid;
+  }
+
+  .jp-RenderedMarkdown h1 {
+    font-size: 22pt;
+    padding-bottom: 4pt;
+    border-bottom: 2px solid #000;
+  }
+
+  .jp-RenderedMarkdown h2 {
+    font-size: 16pt;
+    margin-top: 18pt;
+    padding-bottom: 2pt;
+    border-bottom: 1px solid #999;
+  }
+
+  /* Markdown text introduces the output that follows it, so keep them together */
+  .jp-MarkdownCell {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+
+  .jp-RenderedMarkdown p {
+    orphans: 3;
+    widows: 3;
+  }
+
+  /* ----- Outputs ----- */
+
+  /* Jupyter lays outputs out as scrollable table cells, which the browser
+     can't split across pages; plain blocks can */
+  .jp-OutputArea-child,
+  .jp-OutputArea-output {
+    display: block;
+  }
+
+  /* Scroll areas print as clipped boxes with scrollbars */
+  .jp-OutputArea,
+  .jp-OutputArea-child,
+  .jp-OutputArea-output,
+  .jp-OutputArea-output pre,
+  .jp-MarkdownOutput {
+    overflow: visible !important;
+    max-height: none !important;
+  }
+
+  /* Long text output may flow across pages instead of jumping to a new page
+     and leaving a mostly blank one behind */
+  .jp-OutputArea-child:has(> .jp-RenderedText) {
+    break-inside: auto;
+    page-break-inside: auto;
+  }
+
+  /* A short text line printed before a table or chart ("Top 15 Bigrams") is
+     its caption: keep it on the same page as what follows */
+  .jp-OutputArea-child:has(> .jp-RenderedText):has(+ .jp-OutputArea-child) {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+
+  .jp-RenderedText pre {
+    font-size: 8.5pt;
+    line-height: 1.35;
+    white-space: pre-wrap;
+    word-break: break-word;
+    orphans: 4;
+    widows: 4;
+  }
+
+  /* Charts and tables stay whole and fit the page width */
+  .jp-RenderedImage,
+  .jp-RenderedHTMLCommon table {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .jp-RenderedImage img {
+    max-width: 100% !important;
+    height: auto !important;
+  }
+
+  .jp-RenderedHTMLCommon table.dataframe {
+    margin: 6pt 0 10pt;
+    border-collapse: collapse;
+    font-size: 9pt;
+  }
+
+  .jp-RenderedHTMLCommon table.dataframe th,
+  .jp-RenderedHTMLCommon table.dataframe td {
+    padding: 2pt 10pt;
+    border: none;
+    border-bottom: 1px solid #ccc;
+  }
+
+  .jp-RenderedHTMLCommon table.dataframe thead th {
+    border-bottom: 1.5px solid #000;
+  }
+
+  .jp-RenderedHTMLCommon table.dataframe tbody tr:nth-child(odd) {
+    background: #f3f3f3 !important;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+}
+</style>
+{%- endblock html_head_css -%}
