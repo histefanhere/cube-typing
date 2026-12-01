@@ -226,9 +226,23 @@
       .cube-view { position: absolute; inset: 0; }
       .cube-view canvas { display: block; width: 100%; height: 100%; }
       .cube-tip {
-        position: absolute; right: .8rem; top: .6rem; pointer-events: none;
+        position: absolute; right: .8rem; bottom: .6rem; pointer-events: none; text-align: right; max-width: 45%;
         font: 700 .7rem "Nunito", sans-serif; color: var(--faint); letter-spacing: .03em;
       }
+      .cube-panel { position: relative; }
+      .gyro-cal {
+        position: absolute; left: .7rem; right: .7rem; top: .6rem; z-index: 2;
+        background: var(--overlay); border: 2px solid var(--ink); border-radius: 16px;
+        box-shadow: 4px 4px 0 var(--accent); padding: .7rem .85rem;
+        animation: popIn .22s cubic-bezier(.34, 1.56, .64, 1); transform-origin: top left;
+      }
+      .gyro-cal h3 { margin: 0 0 .3rem; font: 600 .95rem var(--display); }
+      .gyro-cal p { margin: 0 0 .55rem; font-size: .82rem; color: var(--muted); }
+      .gyro-cal p b { color: var(--text); }
+      .gyro-cal .actions { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+      .gyro-cal .actions button:not(.ghost) { padding: .3rem .85rem; font-size: .82rem; }
+      .gyro-cal .meter { height: 8px; border-radius: 999px; background: var(--panel-2); overflow: hidden; margin: 0 0 .55rem; }
+      .gyro-cal .meter i { display: block; height: 100%; width: 0; background: var(--accent); border-radius: 999px; transition: width .1s; }
       .last-move {
         position: absolute; left: .9rem; bottom: .7rem; pointer-events: none;
         font: 700 2.3rem/1 var(--display); color: var(--text);
@@ -385,7 +399,8 @@
 
       /* settings popover */
       .settings-pop {
-        position: absolute; top: 2.9rem; right: .7rem; z-index: 5; width: 370px;
+        position: fixed; z-index: 1000; width: min(370px, calc(100vw - 1rem));
+        overflow-y: auto; overscroll-behavior: contain;
         background: var(--panel); border: 2px solid var(--ink); border-radius: 18px;
         box-shadow: 5px 5px 0 var(--accent), 0 16px 34px var(--shadow); padding: .45rem 0;
         animation: popIn .22s cubic-bezier(.34, 1.56, .64, 1);
@@ -395,6 +410,7 @@
       .setting { display: flex; align-items: center; gap: .75rem; padding: .5rem 1rem; font-size: .85rem; font-weight: 700; }
       .setting .name { flex: 1; }
       .setting .desc { display: block; color: var(--muted); font-size: .74rem; font-weight: 500; margin-top: .1rem; }
+      .setting button.ghost:disabled { opacity: .45; background: transparent; box-shadow: none; }
       .setting input[type="checkbox"] {
         appearance: none; flex: none; width: 2.3rem; height: 1.35rem; border-radius: 999px; cursor: pointer;
         background: var(--panel-2); border: 2px solid var(--border); position: relative; transition: background .2s, border-color .2s;
@@ -519,12 +535,30 @@
     <main>
       <!-- left: cube + mapping -->
       <section class="col">
-        <div class="panel grow c-blue">
-          <h2>Live cube <span class="spacer"></span><button class="ghost" id="toggleLabels" aria-pressed="true" title="Show what each move types, right on the cube">🏷️ Labels on</button><button class="ghost" id="resetCube" title="Reset the view to a solved cube. Solve your physical cube first, then click to resync.">✨ Reset to solved</button></h2>
+        <div class="panel grow c-blue cube-panel">
+          <h2>Live cube <span class="spacer"></span><button class="ghost" id="cubeSettingsBtn" aria-expanded="false" aria-controls="cubeSettingsPop">⚙️ Settings</button></h2>
+
+          <div class="settings-pop" id="cubeSettingsPop" hidden>
+            <label class="setting"><span class="name">Move labels<span class="desc">Arrows and letters on the cube for what each move types</span></span>
+              <input type="checkbox" id="cubeLabelsToggle" /></label>
+            <label class="setting"><span class="name">See-through labels<span class="desc">Also show the hidden faces' labels, dimmed, through the cube</span></span>
+              <input type="checkbox" id="cubeSeeThroughToggle" /></label>
+            <hr />
+            <label class="setting"><span class="name">Follow cube orientation<span class="desc" id="gyroDesc">Needs a cube with a gyroscope; none connected yet</span></span>
+              <input type="checkbox" id="gyroFollowToggle" /></label>
+            <div class="setting"><span class="name">Gyroscope calibration<span class="desc">Set the home pose, or teach the axes if turns go the wrong way</span></span>
+              <button class="ghost" id="gyroCalBtn" disabled>Calibrate</button></div>
+            <hr />
+            <div class="setting"><span class="name">Cube state<span class="desc">Solve your physical cube first, then resync the view</span></span>
+              <button class="ghost" id="resetCube">Reset to solved</button></div>
+            <div class="setting"><span class="name">View angle<span class="desc">Undo any dragging (or double-click the cube)</span></span>
+              <button class="ghost" id="resetViewBtn">Reset</button></div>
+          </div>
           <div class="cube-stage">
             <div class="cube-view" id="cubeView" role="img"
               aria-label="3D cube showing what each move types on the current layer"></div>
             <div class="cube-tip">drag to look around · double-click to reset</div>
+            <div class="gyro-cal" id="gyroCal" hidden role="dialog" aria-live="polite"></div>
             <div class="last-move" id="lastMove"><small>LAST MOVE</small>—</div>
           </div>
         </div>

@@ -4,6 +4,7 @@ import {
 } from "cubing/bluetooth";
 import { TOP_100, SNIPPETS } from "./words.js";
 import { CubeView } from "./cube3d.js";
+import { Gyro } from "./gyro.js";
 
 const debug = new URL(location.href).searchParams.get("debug-keyboard") === "true";
 const $ = (id) => document.getElementById(id);
@@ -12,6 +13,47 @@ const connectButton = $("connect");
 const statusText = $("status");
 const statusDot = $("statusDot");
 const testInput = $("testInput");
+
+/**
+ * A settings popover: its button toggles it; a click outside or Escape closes it.
+ * Opening one closes any other. It is pinned to the window just below its button
+ * (position: fixed), so it floats above every panel and is never clipped by one.
+ */
+const popovers = [];
+function popover(btn, pop, { onEscape } = {}) {
+  const GAP = 8, MARGIN = 8;
+  const place = () => {
+    const r = btn.getBoundingClientRect();
+    const top = r.bottom + GAP;
+    pop.style.top = top + "px";
+    pop.style.maxHeight = Math.max(120, innerHeight - top - MARGIN) + "px";
+    // right-align with the button, but keep the whole popover on screen
+    const w = pop.offsetWidth;
+    pop.style.left = Math.min(Math.max(MARGIN, r.right - w), innerWidth - w - MARGIN) + "px";
+  };
+  const set = (open) => {
+    if (open) popovers.forEach((p) => p !== api && p.close());
+    pop.hidden = !open;
+    btn.setAttribute("aria-expanded", String(open));
+    if (open) place();
+  };
+  // follow the button if the page scrolls or resizes while it's open
+  addEventListener("resize", () => { if (!pop.hidden) place(); });
+  addEventListener("scroll", () => { if (!pop.hidden) place(); }, true);
+  const api = { close: () => set(false) };
+  popovers.push(api);
+  btn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    set(pop.hidden);
+  });
+  document.addEventListener("click", (e) => {
+    if (!pop.hidden && !pop.contains(e.target)) set(false);
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !pop.hidden) { set(false); onEscape?.(); }
+  });
+  return api;
+}
 
 /* ------------------------------------------------------------------ */
 /* Logs                                                                */
@@ -140,15 +182,137 @@ function cubeLabels(layer) {
   }));
 }
 
-const labelsBtn = $("toggleLabels");
+/* --- live cube settings popover --- */
+const cubeSettings = popover($("cubeSettingsBtn"), $("cubeSettingsPop"));
+
+const labelsToggle = $("cubeLabelsToggle");
 function setCubeLabels(show) {
   cubeView.setLabelsVisible(show);
-  labelsBtn.textContent = show ? "🏷️ Labels on" : "🏷️ Labels off";
-  labelsBtn.setAttribute("aria-pressed", String(show));
+  labelsToggle.checked = show;
   localStorage.setItem("cubeLabels", show ? "on" : "off");
 }
 setCubeLabels(localStorage.getItem("cubeLabels") !== "off");
-labelsBtn.addEventListener("click", () => setCubeLabels(labelsBtn.getAttribute("aria-pressed") !== "true"));
+labelsToggle.addEventListener("change", () => setCubeLabels(labelsToggle.checked));
+
+const seeThroughToggle = $("cubeSeeThroughToggle");
+function setSeeThrough(on) {
+  cubeView.setSeeThrough(on);
+  seeThroughToggle.checked = on;
+  localStorage.setItem("cubeSeeThrough", on ? "on" : "off");
+}
+setSeeThrough(localStorage.getItem("cubeSeeThrough") === "on");
+seeThroughToggle.addEventListener("change", () => setSeeThrough(seeThroughToggle.checked));
+$("resetViewBtn").addEventListener("click", () => cubeView.resetView());
+
+/* --- gyroscope: turn the on-screen cube with the physical one ------ */
+const gyroFollowToggle = $("gyroFollowToggle");
+const gyroCal = $("gyroCal");
+let gyroFollow = localStorage.getItem("gyroFollow") !== "off";
+let gyroCalTimer = null;
+
+const gyro = new Gyro({
+  onRotation: (q) => { if (gyroFollow) cubeView.setOrientation(q); },
+  onFirstData: () => {
+    $("gyroCalBtn").disabled = false;
+    $("gyroDesc").textContent = "Turn the live cube with the one in your hand";
+    sys(["Cube reports its orientation: the live cube follows it. ", ["Calibrate", "muted"], " to set the home pose."]);
+  },
+  onTeach: (state) => renderGyroCal(state),
+});
+if (debug) window.gyro = gyro;
+
+function setGyroFollow(on) {
+  gyroFollow = on;
+  localStorage.setItem("gyroFollow", on ? "on" : "off");
+  gyroFollowToggle.checked = on;
+  if (on && gyro.hasData) cubeView.setOrientation(gyro.screenRotation());
+  else cubeView.clearOrientation();
+}
+setGyroFollow(gyroFollow);
+gyroFollowToggle.addEventListener("change", () => setGyroFollow(gyroFollowToggle.checked));
+
+/** Fill the calibration card. `state` comes from the Gyro, or { status: "home" } to start. */
+function renderGyroCal(state) {
+  if (state.status === "progress") {
+    // only the meter changes while a turn is in progress
+    const bar = gyroCal.querySelector(".meter i");
+    if (bar) bar.style.width = Math.round(state.progress * 100) + "%";
+    return;
+  }
+  clearTimeout(gyroCalTimer);
+  const btn = (text, onClick, cls = "") => {
+    const b = document.createElement("button");
+    b.textContent = text;
+    if (cls) b.className = cls;
+    b.addEventListener("click", onClick);
+    return b;
+  };
+  const card = (title, html, buttons = [], progress = null) => {
+    const h = document.createElement("h3");
+    h.textContent = title;
+    const p = document.createElement("p");
+    p.innerHTML = html;
+    const parts = [h, p];
+    if (progress != null) {
+      const meter = document.createElement("div");
+      meter.className = "meter";
+      meter.innerHTML = `<i style="width:${Math.round(progress * 100)}%"></i>`;
+      parts.push(meter);
+    }
+    const actions = document.createElement("div");
+    actions.className = "actions";
+    actions.append(...buttons);
+    parts.push(actions);
+    gyroCal.replaceChildren(...parts);
+    gyroCal.hidden = false;
+  };
+  const close = () => { gyro.cancelTeach(); gyroCal.hidden = true; };
+  const closeSoon = () => { gyroCalTimer = setTimeout(close, 2500); };
+
+  if (state.status === "home") {
+    card("Calibrate the gyroscope",
+      "Hold the cube with <b>white on top</b> and <b>green facing you</b>, then set it as home." +
+      (gyro.axesTaught ? "" : " First time? Teach the axes too, so turns go the right way on screen."), [
+        btn("Set home", () => {
+          gyro.setHome();
+          card("Home set ✓", "The live cube now matches how you're holding it.", [btn("Close", close, "ghost")]);
+          closeSoon();
+          sys("Gyro home pose set.", "ok");
+        }),
+        btn(gyro.axesTaught ? "Set home + re-teach axes" : "Set home + teach axes", () => {
+          gyro.setHome();
+          gyro.startTeach();
+        }, gyro.axesTaught ? "ghost" : ""),
+        ...(gyro.axesTaught ? [btn("Forget axes", () => {
+          gyro.forgetAxes();
+          renderGyroCal({ status: "home" });
+          sys("Gyro axes reset to the default.", "muted");
+        }, "ghost")] : []),
+        btn("Cancel", close, "ghost"),
+      ]);
+  } else if (state.status === "step") {
+    const text = {
+      tip: "<b>Tip the top of the cube towards you</b>, about a quarter turn, and hold it there.",
+      turn: "Now <b>turn it so the red face points at you</b>, about a quarter turn, and hold it.",
+      roll: "Last one: <b>roll it clockwise like a steering wheel</b>, top going right, about a quarter turn, and hold it.",
+    }[state.step];
+    card(`Teach axes · ${state.index + 1}/${state.count}`, text, [btn("Cancel", close, "ghost")], 0);
+  } else if (state.status === "done") {
+    card("Axes learned ✓", "The live cube should now turn just like the one in your hand. If it drifts, hold it at home and use <b>Calibrate → Set home</b>.", [btn("Close", close, "ghost")]);
+    closeSoon();
+    sys("Gyro axes learned and saved.", "ok");
+  } else if (state.status === "error") {
+    card("That didn't work", "The turns were too alike to tell the axes apart. Follow each step's direction, about a quarter turn each, and try again.", [
+      btn("Try again", () => renderGyroCal({ status: "home" })),
+      btn("Close", close, "ghost"),
+    ]);
+  }
+}
+$("gyroCalBtn").addEventListener("click", () => {
+  cubeSettings.close(); // get out of the way: the card sits on the cube
+  gyro.cancelTeach();
+  renderGyroCal({ status: "home" });
+});
 
 function svgEl(tag, attrs = {}, text) {
   const e = document.createElementNS(SVG_NS, tag);
@@ -398,12 +562,9 @@ async function connect() {
     testInput.focus();
     puzzle.addAlgLeafListener((e) => onMove(e.latestAlgLeaf));
 
-    // Future: cubes with a gyroscope report their orientation here. Feeding it to
-    // cubeView.setOrientation(q) turns the on-screen cube (and its labels) with
-    // the physical one; it still needs a per-brand axis mapping + calibration.
-    puzzle.addOrientationListener((e) => {
-      const q = e.quaternion;
-    });
+    // Cubes with a gyroscope (e.g. GoCube, some GAN cubes) report orientation
+    // here; the live cube and its move labels turn along with them.
+    puzzle.addOrientationListener((e) => gyro.feed(e.quaternion));
   } catch (err) {
     setStatus("Connection failed", "err");
     connectButton.disabled = false;
@@ -667,8 +828,6 @@ const hintBar = $("hintBar");
 const liveStats = $("liveStats");
 const snippetSelect = $("snippetSelect");
 const customSnippet = $("customSnippet");
-const settingsPop = $("settingsPop");
-const settingsBtn = $("settingsBtn");
 
 function loadJSON(key, fallback) {
   try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; }
@@ -1097,20 +1256,7 @@ document.querySelectorAll('input[type="checkbox"][data-setting]').forEach((cb) =
     else renderTest();
   }));
 
-function setSettingsOpen(open) {
-  settingsPop.hidden = !open;
-  settingsBtn.setAttribute("aria-expanded", String(open));
-}
-settingsBtn.addEventListener("click", (e) => {
-  e.stopPropagation();
-  setSettingsOpen(settingsPop.hidden);
-});
-document.addEventListener("click", (e) => {
-  if (!settingsPop.hidden && !settingsPop.contains(e.target)) setSettingsOpen(false);
-});
-document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && !settingsPop.hidden) { setSettingsOpen(false); testInput.focus(); }
-});
+popover($("settingsBtn"), $("settingsPop"), { onEscape: () => testInput.focus() });
 
 $("resetPbs").addEventListener("click", () => {
   pbs = {};

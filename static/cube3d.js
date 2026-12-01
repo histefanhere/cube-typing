@@ -7,10 +7,15 @@
  *    with the physical cube.
  *  - Overlays belong to the faces (by center color), not to the cubies, so they
  *    stay put while the stickers turn underneath them.
- *  - The whole puzzle sits in one orientation group. Dragging rotates it today;
- *    a gyroscope cube can drive the same group later via setOrientation().
+ *  - The whole puzzle sits in one orientation group, posed as
+ *      drag offset · home view · device rotation
+ *    The home view acts like a camera fixed above and to the right of the
+ *    cube in your hand, so turning the cube on its vertical axis keeps white
+ *    on top. A gyroscope cube (setOrientation) and the mouse can both turn it
+ *    without fighting each other.
  *  - Labels are camera-facing sprites (always upright and readable) that fade
- *    out as their face turns away from the viewer.
+ *    out as their face turns away from the viewer (or, in see-through mode,
+ *    show dimmed through the cube).
  */
 import * as THREE from "three";
 
@@ -120,6 +125,7 @@ export class CubeView {
     this.labels = {};            // move -> { text, kind: "key" | "layer" | "none" }
     this.nextMove = null;
     this.showLabels = true;
+    this.seeThrough = false;      // also draw hidden faces' labels through the cube
     this.flashes = new Map();    // move -> flash end time
     this.queue = [];
     this.anim = null;
@@ -140,6 +146,8 @@ export class CubeView {
     this.homeQ = new THREE.Quaternion()
       .setFromAxisAngle(new THREE.Vector3(1, 0, 0), 32 * DEG)
       .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -40 * DEG));
+    this.deviceQ = new THREE.Quaternion(); // physical cube's rotation, in screen axes
+    this.dragQ = new THREE.Quaternion();   // mouse offset on top, in screen axes
     this.targetQ = this.homeQ.clone();
     this.root.quaternion.copy(this.homeQ);
 
@@ -234,19 +242,34 @@ export class CubeView {
   }
 
   /* ---------------------------------------------------------------- */
-  /* Orientation: drag now, gyroscope later                            */
+  /* Orientation: gyroscope + drag                                     */
   /* ---------------------------------------------------------------- */
 
   /**
-   * Point the whole cube in a given orientation, e.g. from a smart cube's
-   * gyroscope ({x, y, z, w}). The view eases towards it every frame.
+   * How far the physical cube has turned from its home pose (white up, green
+   * facing the screen), as a rotation {x, y, z, w} in the holder's axes: x to
+   * their right, y up, z towards them. Identity shows the normal home view. The view
+   * eases towards it every frame, which also smooths sensor jitter.
    */
   setOrientation(q) {
-    this.targetQ.set(q.x, q.y, q.z, q.w).normalize();
+    this.deviceQ.set(q.x, q.y, q.z, q.w).normalize();
+    this.updateTarget();
   }
 
+  /** Drop any device rotation (gyroscope off). */
+  clearOrientation() {
+    this.deviceQ.identity();
+    this.updateTarget();
+  }
+
+  /** Undo the mouse offset. */
   resetView() {
-    this.targetQ.copy(this.homeQ);
+    this.dragQ.identity();
+    this.updateTarget();
+  }
+
+  updateTarget() {
+    this.targetQ.copy(this.dragQ).multiply(this.homeQ).multiply(this.deviceQ).normalize();
   }
 
   bindPointer() {
@@ -264,7 +287,8 @@ export class CubeView {
       if (!last) return;
       const dx = e.clientX - last[0], dy = e.clientY - last[1];
       last = [e.clientX, e.clientY];
-      this.targetQ.premultiply(q.setFromAxisAngle(Y, dx * 0.009)).premultiply(q.setFromAxisAngle(X, dy * 0.009)).normalize();
+      this.dragQ.premultiply(q.setFromAxisAngle(Y, dx * 0.009)).premultiply(q.setFromAxisAngle(X, dy * 0.009)).normalize();
+      this.updateTarget();
       this.root.quaternion.copy(this.targetQ); // follow the finger exactly
     });
     const end = () => { last = null; el.style.cursor = "grab"; };
@@ -288,7 +312,7 @@ export class CubeView {
       g.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, n));
       g.position.copy(n).multiplyScalar(HALF);
       this.root.add(g);
-      this.faces[f] = { group: g, normal: n, alpha: 1 };
+      this.faces[f] = { group: g, normal: n, front: 1, back: 0 };
 
       for (const [move, cw] of [[f, true], [f + "'", false]]) {
         const geoms = cw ? ARROW_GEOMS.cw : ARROW_GEOMS.ccw;
@@ -338,6 +362,11 @@ export class CubeView {
     this.showLabels = show;
   }
 
+  /** Also show the hidden faces' labels, dimmed, through the cube. */
+  setSeeThrough(on) {
+    this.seeThrough = on;
+  }
+
   /** Re-read theme colors (accent / layer) and redraw every label. */
   refreshLabels() {
     const css = getComputedStyle(document.documentElement);
@@ -384,7 +413,7 @@ export class CubeView {
     requestAnimationFrame(this.loop);
 
     // ease towards the target orientation (smooths gyroscope jitter)
-    if (this.root.quaternion.angleTo(this.targetQ) > 1e-4) this.root.quaternion.slerp(this.targetQ, 0.2);
+    if (this.root.quaternion.angleTo(this.targetQ) > 1e-4) this.root.quaternion.slerp(this.targetQ, 0.3);
 
     if (this.anim) {
       const t = Math.min(1, (now - this.anim.start) / this.anim.dur);
@@ -411,17 +440,31 @@ export class CubeView {
       }
       nW.copy(face.normal).applyQuaternion(this.root.quaternion);
       toCam.copy(this.camera.position).sub(nW.clone().multiplyScalar(HALF)).normalize();
-      face.alpha = this.showLabels ? smoothstep(0.12, 0.4, nW.dot(toCam)) : 0;
+      const facing = nW.dot(toCam);
+      // front: seen directly. back: hidden behind the cube, only drawn in see-through mode.
+      face.front = this.showLabels ? smoothstep(0.12, 0.4, facing) : 0;
+      face.back = this.showLabels && this.seeThrough ? smoothstep(0.12, 0.4, -facing) : 0;
     }
 
     const pulse = 1 + 0.07 * Math.sin(now / 160);
     for (const [move, m] of Object.entries(this.moves)) {
-      const a = this.faces[m.face].alpha;
+      const { front, back } = this.faces[m.face];
+      const hidden = front <= 0.01;
+      const isNext = move === this.nextMove;
+      // hidden labels are dimmer so they read as "behind", except the hinted next move
+      const a = hidden ? back * (isNext ? 0.95 : 0.5) : front;
       const on = a > 0.01 && m.kind !== "none";
       m.arrow.visible = m.sprite.visible = on;
       if (!on) continue;
 
-      const isNext = move === this.nextMove;
+      // Hidden faces draw through the cube, and before the visible faces' labels
+      // so those stay on top. Neither writes depth, so they never cut into each other.
+      for (const mat of [m.outline.material, m.fill.material, m.sprite.material]) mat.depthTest = !hidden;
+      const order = hidden ? 0 : 10;
+      m.outline.renderOrder = order + 1;
+      m.fill.renderOrder = order + 2;
+      m.sprite.renderOrder = order + 3;
+
       const flashEnd = this.flashes.get(move) ?? 0;
       const flash = flashEnd > now ? (flashEnd - now) / 260 : 0;
       if (!flash) this.flashes.delete(move);
@@ -431,7 +474,7 @@ export class CubeView {
       m.fill.material.color.copy(m.baseColor).lerp(new THREE.Color(0xfff27a), flash);
       m.sprite.material.opacity = a;
 
-      const s = (isNext ? pulse : 1) * (1 + 0.15 * flash);
+      const s = (isNext ? pulse : 1) * (1 + 0.15 * flash) * (hidden ? 0.85 : 1);
       m.arrow.scale.setScalar(s);
       m.sprite.scale.set(LABEL_H * m.aspect * s * (m.kind === "layer" ? 0.85 : 1), LABEL_H * s * (m.kind === "layer" ? 0.85 : 1), 1);
     }
