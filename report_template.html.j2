@@ -1,20 +1,122 @@
 {#-
   nbconvert template for the layout report (used by export_notebook.bat).
-  Same as the default "lab" HTML output, plus styles that make the report
-  read well when printed or saved as PDF.
+  Same as the default "lab" HTML output, plus a cleaner page design that also
+  reads well when printed or saved as PDF. The notebook's own outputs are
+  styled by the helpers in the notebook itself.
 -#}
 {%- extends 'lab/index.html.j2' -%}
 
 {%- block html_head_css -%}
 {{ super() }}
 <style type="text/css">
+:root {
+  --report-ink: #1f2933;
+  --report-text: #3e4c59;
+  --report-muted: #616e7c;
+  --report-line: #e4e7eb;
+  --report-accent: #3557a7;
+  --report-sans: "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif;
+}
+
+/* ----- Page ----- */
+body.jp-Notebook {
+  background: #eef1f5;
+  font-family: var(--report-sans);
+}
+
+body.jp-Notebook > main {
+  max-width: 1000px;
+  margin: 32px auto;
+  padding: 44px 52px;
+  background: #fff;
+  border-radius: 14px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08), 0 12px 32px rgba(15, 23, 42, 0.06);
+}
+
+.jp-Cell {
+  padding-left: 0;
+  padding-right: 0;
+}
+
+/* ----- Markdown ----- */
+.jp-RenderedMarkdown {
+  font-family: var(--report-sans);
+  color: var(--report-text);
+}
+
+.jp-RenderedMarkdown h1,
+.jp-RenderedMarkdown h2,
+.jp-RenderedMarkdown h3 {
+  font-family: var(--report-sans);
+  color: var(--report-ink);
+  letter-spacing: -0.01em;
+}
+
+.jp-RenderedMarkdown h1 {
+  font-size: 2.2em;
+  font-weight: 700;
+  margin-bottom: 0.4em;
+  padding-bottom: 0.35em;
+  border-bottom: 3px solid var(--report-accent);
+}
+
+.jp-RenderedMarkdown h2 {
+  font-size: 1.5em;
+  font-weight: 700;
+  margin-top: 1.8em;
+  padding-bottom: 0.3em;
+  border-bottom: 1px solid var(--report-line);
+}
+
+.jp-RenderedMarkdown h2::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 0.9em;
+  margin-right: 10px;
+  border-radius: 3px;
+  background: var(--report-accent);
+  vertical-align: -0.05em;
+}
+
+.jp-RenderedMarkdown p {
+  max-width: 75ch;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+/* ----- Outputs ----- */
+.jp-OutputArea-output.jp-RenderedHTMLCommon {
+  padding-right: 0;
+}
+
+.jp-RenderedText pre {
+  padding: 10px 14px;
+  background: #f5f7fa;
+  border-radius: 8px;
+}
+
+.jp-RenderedImage img {
+  max-width: 100%;
+  height: auto;
+}
+
 @media print {
   @page {
-    margin: 14mm 12mm;
+    margin: 14mm 13mm;
   }
 
-  html, body {
+  html,
+  body.jp-Notebook {
     background: #fff !important;
+  }
+
+  body.jp-Notebook > main {
+    max-width: none;
+    margin: 0;
+    padding: 0;
+    border-radius: 0;
+    box-shadow: none;
   }
 
   body {
@@ -41,27 +143,24 @@
   }
 
   .jp-RenderedMarkdown h1 {
-    font-size: 22pt;
-    padding-bottom: 4pt;
-    border-bottom: 2px solid #000;
+    font-size: 24pt;
   }
 
   .jp-RenderedMarkdown h2 {
     font-size: 16pt;
-    margin-top: 18pt;
-    padding-bottom: 2pt;
-    border-bottom: 1px solid #999;
+    margin-top: 14pt;
+  }
+
+  .jp-RenderedMarkdown p {
+    font-size: 10.5pt;
+    orphans: 3;
+    widows: 3;
   }
 
   /* Markdown text introduces the output that follows it, so keep them together */
   .jp-MarkdownCell {
     break-after: avoid;
     page-break-after: avoid;
-  }
-
-  .jp-RenderedMarkdown p {
-    orphans: 3;
-    widows: 3;
   }
 
   /* ----- Outputs ----- */
@@ -90,8 +189,8 @@
     page-break-inside: auto;
   }
 
-  /* A short text line printed before a table or chart ("Top 15 Bigrams") is
-     its caption: keep it on the same page as what follows */
+  /* A short text line printed before a table or chart is its caption:
+     keep it on the same page as what follows */
   .jp-OutputArea-child:has(> .jp-RenderedText):has(+ .jp-OutputArea-child) {
     break-after: avoid;
     page-break-after: avoid;
@@ -118,6 +217,7 @@
     height: auto !important;
   }
 
+  /* pandas tables, if any are displayed */
   .jp-RenderedHTMLCommon table.dataframe {
     margin: 6pt 0 10pt;
     border-collapse: collapse;
@@ -133,12 +233,6 @@
 
   .jp-RenderedHTMLCommon table.dataframe thead th {
     border-bottom: 1.5px solid #000;
-  }
-
-  .jp-RenderedHTMLCommon table.dataframe tbody tr:nth-child(odd) {
-    background: #f3f3f3 !important;
-    print-color-adjust: exact;
-    -webkit-print-color-adjust: exact;
   }
 }
 </style>
