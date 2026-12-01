@@ -15,7 +15,9 @@
  *    without fighting each other.
  *  - Labels are camera-facing sprites (always upright and readable) that fade
  *    out as their face turns away from the viewer (or, in see-through mode,
- *    show dimmed through the cube).
+ *    show dimmed through the cube). Arrows always run downwards on screen, so a
+ *    clockwise turn sits on the right of a face towards you and on the left
+ *    of one seen through the cube.
  *  - Simple mode quiets the cube down so the labels stand out: dark, muted
  *    stickers and no arrows except for the hinted next move and the flash
  *    right after a turn.
@@ -453,18 +455,21 @@ export class CubeView {
     const nW = new THREE.Vector3(), toCam = new THREE.Vector3();
     for (const f of FACE_NAMES) {
       const face = this.faces[f];
-      // Spin the overlay within the face so the clockwise arrow is always on the
-      // screen-right half: turn direction is unchanged, but the two labels stay
-      // side by side instead of stacking when the face is seen at an angle.
-      x.copy(camRight).addScaledVector(face.normal, -face.normal.dot(camRight));
-      if (x.lengthSq() > 1e-4) {
-        x.normalize();
-        y.crossVectors(face.normal, x);
-        face.group.quaternion.setFromRotationMatrix(basis.makeBasis(x, y, face.normal));
-      }
       nW.copy(face.normal).applyQuaternion(this.root.quaternion);
       toCam.copy(this.camera.position).sub(nW.clone().multiplyScalar(HALF)).normalize();
       const facing = nW.dot(toCam);
+      // Spin the overlay within the face so its arrows always run downwards on
+      // screen: the clockwise one on the right half of a face towards you, on the
+      // left half of one seen through the cube (a clockwise turn seen from behind
+      // runs the other way round). The turn direction shown is always the real one,
+      // and the two labels stay side by side instead of stacking at an angle.
+      x.copy(camRight).addScaledVector(face.normal, -face.normal.dot(camRight));
+      if (x.lengthSq() > 1e-4) {
+        x.normalize();
+        if (facing < 0) x.negate();
+        y.crossVectors(face.normal, x);
+        face.group.quaternion.setFromRotationMatrix(basis.makeBasis(x, y, face.normal));
+      }
       // front: seen directly. back: hidden behind the cube, only drawn in see-through mode.
       face.front = this.showLabels ? smoothstep(0.12, 0.4, facing) : 0;
       face.back = this.showLabels && this.seeThrough ? smoothstep(0.12, 0.4, -facing) : 0;
