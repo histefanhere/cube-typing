@@ -81,11 +81,9 @@
         --shadow: rgba(43, 33, 72, .2);
         --pop-alpha: 1;
       }
-      /* the white U face is invisible on a light panel: outline it in grey instead */
-      :root[data-theme="light"] g[data-face="U"] .net-face { stroke: #b4abcc; }
-      :root[data-theme="light"] g[data-face="U"] .net-arrow { stroke: #a49bbf; }
-      :root[data-theme="light"] g[data-face="U"] .net-arrow path:last-child { fill: #a49bbf; }
-      :root[data-theme="light"] g[data-face="U"] .net-swatch { stroke: #b4abcc; stroke-width: 1; }
+      /* the white U face is invisible on a light panel: draw its arrows in grey instead */
+      :root[data-theme="light"] [data-face="U"] .net-arrow { stroke: #a49bbf; }
+      :root[data-theme="light"] [data-face="U"] .net-arrow path:last-child { fill: #a49bbf; }
 
       * { box-sizing: border-box; }
       html, body { height: 100%; margin: 0; }
@@ -254,21 +252,39 @@
       .last-move.pop { animation: pop .35s cubic-bezier(.34, 1.56, .64, 1); }
       @keyframes pop { 0% { transform: scale(.7) rotate(-6deg); } 100% { transform: none; } }
 
-      /* mapping diagram (cube net) */
-      .mapping-net { padding: .7rem .8rem .8rem; }
-      .mapping-net svg { display: block; width: 100%; height: auto; max-height: 38vh; overflow: visible; }
-      .net-half { fill: var(--panel-2); stroke: transparent; stroke-width: 2; transition: fill .3s, stroke .3s; }
-      .net-half.hit { fill: rgba(var(--accent-rgb), .45); stroke: var(--accent); transition: none; }
-      .net-face { fill: none; stroke-width: 3; }
-      .net-face-label { font: 700 11px var(--mono); }
-      .net-div { stroke: var(--border); stroke-width: 1; stroke-dasharray: 3 3; }
-      .net-mv { font: 700 10px var(--mono); fill: var(--text); }
+      /* mapping diagram: one row per layer, the active one spun into the middle */
+      .mapping-net { --map-cols: 3.3rem repeat(12, minmax(0, 1fr)); --row-h: 2.7rem; padding: .55rem .7rem .7rem; }
+      .map-head, .map-row { display: grid; grid-template-columns: var(--map-cols); gap: 3px; align-items: center; }
+      .map-head { margin-bottom: 2px; }
+      .map-move svg { display: block; width: 100%; max-width: 32px; margin: auto; overflow: visible; }
+      .map-mv { font: 700 9px var(--mono); fill: var(--text); }
       .net-arrow { fill: none; stroke-width: 2.5; stroke-linecap: round; }
-      .net-out { font: 700 23px var(--display); fill: var(--text); }
-      .net-out.is-layer { font: 700 11px "Nunito", sans-serif; fill: var(--layer); }
-      .net-out.unmapped { fill: var(--faint); }
-      .mapping-net g[data-face] { transform-box: fill-box; transform-origin: center; transition: transform .25s cubic-bezier(.34, 1.56, .64, 1); }
-      .mapping-net g[data-face]:hover { transform: scale(1.05) rotate(-1.5deg); }
+      .map-label {
+        font: 800 .58rem/1.4 "Nunito", sans-serif; letter-spacing: .04em; text-transform: uppercase; color: var(--muted);
+        text-align: right; padding-right: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      }
+      .map-row .map-label { line-height: calc(var(--row-h) - 8px); } /* centred in the row, minus its padding */
+      .map-drum { position: relative; height: calc(var(--rows) * var(--row-h)); overflow: hidden; }
+      /* the "window" the active layer sits in */
+      .map-drum::before {
+        content: ""; position: absolute; left: 0; right: 0; top: calc(var(--mid) * var(--row-h)); height: var(--row-h);
+        border: 2px solid var(--layer); border-radius: 12px; background: rgba(var(--layer-rgb), .08);
+      }
+      .map-row { position: absolute; left: 0; right: 0; top: 0; height: var(--row-h); padding: 4px 3px; }
+      .map-row > * { height: 100%; transition: opacity .35s, filter .35s; }
+      .map-row.inactive > * { opacity: .32; filter: grayscale(1); }
+      .map-row.active .map-label { color: var(--layer); }
+      .map-cell {
+        display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 0; overflow: hidden;
+        background: var(--panel-2); border-radius: 8px;
+        font: 700 1.1rem/1 var(--display); color: var(--text);
+        transition: opacity .35s, filter .35s, background .3s, box-shadow .3s;
+      }
+      .map-cell.unmapped { color: var(--faint); }
+      .map-cell.is-layer { color: var(--layer); }
+      .map-cell.is-layer b { font: 700 .8rem/1 "Nunito", sans-serif; }
+      .map-cell.is-layer small { font: 800 .52rem/1.1 "Nunito", sans-serif; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .map-cell.hit { background: rgba(var(--accent-rgb), .45); box-shadow: inset 0 0 0 2px var(--accent); transition: none; }
 
       /* ---------- typing ---------- */
       .typing { flex: 1.3; position: relative; --type-size: 1.35rem; }
@@ -394,8 +410,8 @@
       }
       .kbd.target { color: var(--accent); border-color: var(--accent); font-size: 1.05rem; line-height: 1.2; animation: bob 1.6s ease-in-out infinite; }
       .kbd.layer { color: var(--layer); }
-      .net-half.next { fill: rgba(var(--accent-rgb), .16); stroke: var(--accent); stroke-dasharray: 5 4; animation: march 1s linear infinite; }
-      @keyframes march { to { stroke-dashoffset: -18; } }
+      .map-cell.next { background: rgba(var(--accent-rgb), .16); box-shadow: inset 0 0 0 2px var(--accent); animation: nextPulse 1.2s ease-in-out infinite; }
+      @keyframes nextPulse { 50% { box-shadow: inset 0 0 0 2px rgba(var(--accent-rgb), .35); } }
 
       /* settings popover */
       .settings-pop {

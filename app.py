@@ -9,6 +9,8 @@ import yaml
 logging.getLogger("werkzeug").setLevel(logging.WARNING)
 
 app = Flask(__name__, static_folder="static", template_folder="templates")
+# keep the YAML's layer order (top, middle, bottom) instead of sorting keys alphabetically
+app.json.sort_keys = False
 
 keyboard = Controller()
 

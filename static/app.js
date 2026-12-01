@@ -153,17 +153,16 @@ function setLayer(layer) {
 function renderMapping() {
   $("mappingLayer").textContent = currentLayer ?? "";
   if (!config) return;
-  renderNet(config.layers[currentLayer] ?? {});
+  placeMapRows();
   cubeView.setMapping(cubeLabels(config.layers[currentLayer] ?? {}));
   renderHint();
 }
 
-/* --- graphical view: unfolded cube net ---------------------------- */
+/* --- graphical view: one row per layer, one column per move ------- */
 
 const SVG_NS = "http://www.w3.org/2000/svg";
-const NET_SIZE = 100, NET_GAP = 6;
-// cross layout: [column, row]
-const NET_POS = { U: [1, 0], L: [0, 1], F: [1, 1], R: [2, 1], B: [3, 1], D: [1, 2] };
+// column order: mirrored pairs fanning out from U'/U in the middle
+const MAP_MOVES = ["D", "L'", "L", "F'", "B", "U'", "U", "B'", "F", "R'", "R", "D'"];
 // cubing.js default sticker colors
 const FACE_COLORS = { U: "#f4f4f4", D: "#ffd23f", F: "#3ccf6e", B: "#3f8cff", R: "#ff4d4d", L: "#ff9a2e" };
 
@@ -350,53 +349,117 @@ function shortLayer(name) {
   return name.length > 7 ? name.slice(0, 6) + "…" : name;
 }
 
-function renderNet(layer) {
-  const box = $("mappingNet");
-  const W = 4 * NET_SIZE + 3 * NET_GAP, H = 3 * NET_SIZE + 2 * NET_GAP;
-  const svg = svgEl("svg", { viewBox: `-2 -2 ${W + 4} ${H + 4}`, role: "img",
-    "aria-label": `Cube net showing what each move does on layer ${currentLayer}` });
+/** Layer names like "bottom_row" read fine as just "bottom" in a tight spot. */
+const layerWord = (name) => name.split(/[_\s-]/)[0];
 
-  for (const [face, [c, r]] of Object.entries(NET_POS)) {
-    const x = c * (NET_SIZE + NET_GAP), y = r * (NET_SIZE + NET_GAP);
-    const g = svgEl("g", { "data-face": face });
-    const half = NET_SIZE / 2;
-    const clipId = "net-clip-" + face;
-    const clip = svgEl("clipPath", { id: clipId });
-    clip.appendChild(svgEl("rect", { x, y, width: NET_SIZE, height: NET_SIZE, rx: 8 }));
-    g.appendChild(clip);
-    const halves = svgEl("g", { "clip-path": `url(#${clipId})` });
-    g.appendChild(halves);
+/** Small rotation-arrow icon with the move's name inside, for the column headers. */
+function moveIcon(mv) {
+  const svg = svgEl("svg", { viewBox: "-17 -17 34 34", "aria-hidden": "true" });
+  svg.appendChild(rotationArrow(0, 0, 12, !mv.endsWith("'"), FACE_COLORS[mv[0]]));
+  svg.appendChild(svgEl("text", { class: "map-mv", x: 0, y: 3.5, "text-anchor": "middle" }, mv));
+  return svg;
+}
 
-    [[face, 0], [face + "'", half]].forEach(([mv, dy]) => {
+const mapRows = new Map(); // layer name -> row element
+let mapActive = null;      // layer the rows were last placed for
+
+/** Build the move header and one row per layer. Positioning happens in placeMapRows. */
+function buildMapping() {
+  const el = (tag, cls, text) => Object.assign(document.createElement(tag), { className: cls, ...(text != null && { textContent: text }) });
+  const head = el("div", "map-head");
+  head.appendChild(el("span", "map-label"));
+  for (const mv of MAP_MOVES) {
+    const h = el("span", "map-move");
+    h.dataset.face = mv[0];
+    h.title = mv;
+    h.appendChild(moveIcon(mv));
+    head.appendChild(h);
+  }
+
+  const drum = el("div", "map-drum");
+  const names = Object.keys(config.layers);
+  drum.style.setProperty("--rows", names.length);
+  drum.style.setProperty("--mid", Math.floor(names.length / 2));
+  mapRows.clear();
+  mapActive = null;
+  for (const name of names) {
+    const layer = config.layers[name];
+    const row = el("div", "map-row inactive");
+    row.dataset.layer = name;
+    row.appendChild(el("span", "map-label", layerWord(name))).title = name;
+    for (const mv of MAP_MOVES) {
       const val = layer[mv];
       const isLayer = val != null && val in config.layers;
-      const hg = svgEl("g", { "data-move": mv });
-      hg.appendChild(svgEl("title", {}, `${mv}: ${val == null ? "unmapped" : isLayer ? `switch to layer "${val}"` : `types ${val}`}`));
-      hg.appendChild(svgEl("rect", { class: "net-half", "data-move": mv, x, y: y + dy, width: NET_SIZE, height: half }));
-      const cy = y + dy + half / 2;
-      hg.appendChild(rotationArrow(x + 21, cy, 12, !mv.endsWith("'"), FACE_COLORS[face]));
-      hg.appendChild(svgEl("text", { class: "net-mv", x: x + 21, y: cy + 3.5, "text-anchor": "middle" }, mv));
-      hg.appendChild(svgEl("text", {
-        class: "net-out" + (isLayer ? " is-layer" : "") + (val == null ? " unmapped" : ""),
-        x: x + (isLayer ? 66 : 68), y: y + dy + half / 2 + (isLayer ? 4 : 8), "text-anchor": "middle",
-      }, val == null ? "·" : isLayer ? "→" + shortLayer(val) : prettyKey(val)));
-      halves.appendChild(hg);
-    });
-    g.appendChild(svgEl("line", { class: "net-div", x1: x + 6, x2: x + NET_SIZE - 6, y1: y + half, y2: y + half }));
-    g.appendChild(svgEl("rect", { class: "net-face", x, y, width: NET_SIZE, height: NET_SIZE, rx: 8,
-      stroke: FACE_COLORS[face], "stroke-opacity": 0.85 }));
-    g.appendChild(svgEl("rect", { class: "net-swatch", x: x + NET_SIZE - 20, y: y + 6, width: 14, height: 14, rx: 3, fill: FACE_COLORS[face] }));
-    g.appendChild(svgEl("text", { class: "net-face-label", x: x + NET_SIZE - 13, y: y + 17, "text-anchor": "middle", fill: "#0d1016" }, face));
-    svg.appendChild(g);
+      const c = el("span", "map-cell" + (isLayer ? " is-layer" : "") + (val == null ? " unmapped" : ""));
+      c.dataset.move = mv;
+      c.title = `${mv}: ${val == null ? "unmapped" : isLayer ? `switch to layer "${val}"` : `types ${prettyKey(val)}`}`;
+      if (isLayer) {
+        c.append(el("b", "", "→"), el("small", "", layerWord(val)));
+      } else {
+        c.textContent = val == null ? "·" : prettyKey(val);
+      }
+      row.appendChild(c);
+    }
+    mapRows.set(name, row);
+    drum.appendChild(row);
   }
-  box.replaceChildren(svg);
+  $("mappingNet").replaceChildren(head, drum);
+  $("mappingNet").setAttribute("aria-label", "What each move does on every layer; the active layer is the middle row");
 }
+
+/**
+ * Spin the rows like a drum so the active layer sits in the middle slot, keeping
+ * their cyclic order. A row that wraps around slides out one edge and in the other.
+ */
+function placeMapRows() {
+  const names = [...mapRows.keys()];
+  const n = names.length, mid = Math.floor(n / 2);
+  const ai = names.indexOf(currentLayer);
+  if (!n || ai < 0) return;
+  const slotOf = (i, a) => (((i - a + mid) % n) + n) % n;
+  const prev = names.indexOf(mapActive);
+  // rotate the shortest way round
+  let d = prev < 0 ? 0 : ai - prev;
+  if (d > n / 2) d -= n;
+  if (d < -n / 2) d += n;
+  const shift = -d, step = Math.sign(shift);
+  const animate = prev >= 0 && d !== 0 && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const T = (slot) => `translateY(${slot * 100}%)`;
+
+  names.forEach((name, i) => {
+    const row = mapRows.get(name);
+    const to = slotOf(i, ai);
+    row.style.transform = T(to);
+    row.classList.toggle("inactive", i !== ai);
+    row.classList.toggle("active", i === ai);
+    if (!animate) return;
+    row.getAnimations().forEach((a) => a.cancel());
+    const from = slotOf(i, prev);
+    if (from + shift === to) {
+      row.animate([{ transform: T(from) }, { transform: T(to) }],
+        { duration: 320, easing: "cubic-bezier(.34, 1.35, .64, 1)" });
+    } else {
+      // wrap: leave past one edge (quickly, so the row taking its place doesn't
+      // run into it), then come back in from the other
+      row.animate([
+        { transform: T(from), opacity: 1, easing: "ease-out" },
+        { transform: T(from + step), opacity: 0, offset: 0.45 },
+        { transform: T(to - step), opacity: 0, offset: 0.45, easing: "cubic-bezier(.34, 1.35, .64, 1)" },
+        { transform: T(to), opacity: 1 },
+      ], { duration: 320 });
+    }
+  });
+  mapActive = currentLayer;
+}
+
+const mapCells = (layer, move) =>
+  mapRows.get(layer)?.querySelectorAll(`.map-cell[data-move="${CSS.escape(move)}"]`) ?? [];
 
 function flashMove(move, layer) {
   // Flash the move on the layer it was interpreted in.
   clearTimeout(layerTimer);
   setLayer(layer);
-  const hits = $("mappingNet").querySelectorAll(`.net-half[data-move="${CSS.escape(move)}"]`);
+  const hits = mapCells(layer, move);
   hits.forEach((el) => el.classList.add("hit"));
   cubeView.flash(move);
   setTimeout(() => hits.forEach((el) => el.classList.remove("hit")), 180);
@@ -406,6 +469,7 @@ async function loadConfig() {
   try {
     const r = await fetch("/api/config");
     config = await r.json();
+    buildMapping();
     setLayer(config.current_layer);
     onConfigLoaded();
     sys(["Loaded mapping: ", [Object.keys(config.layers).length + " layers", "muted"], ", start layer ", [config.initial_layer, "layer-name"]]);
@@ -1182,9 +1246,8 @@ function renderHint() {
       first = path[0].mv;
     }
   }
-  const net = $("mappingNet");
-  net.querySelectorAll(".net-half.next").forEach((el) => el.classList.remove("next"));
-  if (first) net.querySelector(`.net-half[data-move="${CSS.escape(first)}"]`)?.classList.add("next");
+  $("mappingNet").querySelectorAll(".map-cell.next").forEach((el) => el.classList.remove("next"));
+  if (first) mapCells(currentLayer, first).forEach((el) => el.classList.add("next"));
   cubeView.setNextMove(first);
 }
 
