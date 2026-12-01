@@ -307,11 +307,47 @@ async function postMove(moveStr) {
   }
 }
 
+/* --- header logo: a tiny cube that turns along with the real one --- */
+const logo = document.querySelector(".logo");
+const LOGO_TILT = -8; // matches the resting rotate() in the CSS
+const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)");
+let logoAnim = null, logoPending = 0;
+
+/** Rotate the logo's 3x3 sticker colors by quarter turns (positive = clockwise). */
+function turnLogoStickers(turns) {
+  const cells = [...logo.children];
+  for (let n = ((turns % 4) + 4) % 4; n > 0; n--) {
+    const old = cells.map((c) => c.style.background);
+    // clockwise: the sticker at (row, col) moves to (col, 2 - row)
+    cells.forEach((c, i) => (c.style.background = old[(2 - (i % 3)) * 3 + Math.floor(i / 3)]));
+  }
+}
+
+/** Spin the logo a quarter (or half) turn in the move's direction, glowing in the face's color. */
+function twistLogo(move) {
+  const turns = (move.includes("2") ? 2 : 1) * (move.includes("'") ? -1 : 1);
+  // finish any running twist at once so rapid moves never fall behind
+  if (logoAnim) { logoAnim.cancel(); turnLogoStickers(logoPending); logoAnim = null; }
+  if (reduceMotion.matches) { turnLogoStickers(turns); return; }
+
+  const rest = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim();
+  const glow = FACE_COLORS[move[0]?.toUpperCase()] ?? rest;
+  logoPending = turns;
+  logoAnim = logo.animate([
+    { transform: `rotate(${LOGO_TILT}deg) scale(1)`, boxShadow: `0 0 0 3px ${glow}` },
+    { transform: `rotate(${LOGO_TILT + 45 * turns}deg) scale(1.18)`, offset: 0.5 },
+    { transform: `rotate(${LOGO_TILT + 90 * turns}deg) scale(1)`, boxShadow: `3px 3px 0 ${rest}` },
+  ], { duration: 280 + 80 * Math.abs(turns), easing: "cubic-bezier(.34, 1.4, .64, 1)" });
+  // once the spin lands, swap the colors and snap back: the result looks identical
+  logoAnim.onfinish = () => { turnLogoStickers(turns); logoAnim = null; };
+}
+
 function onMove(leaf) {
   const s = leaf && typeof leaf.toString === "function" ? leaf.toString() : String(leaf);
   totalMoves++;
   updateMovesPerChar();
   showLastMove(s);
+  twistLogo(s);
   postMove(s);
   player.experimentalAddAlgLeaf(leaf, { animate: true, cancel: true });
 }
