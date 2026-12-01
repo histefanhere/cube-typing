@@ -175,7 +175,7 @@ function cubeLabels(layer) {
     const val = layer[mv];
     if (val == null) return [mv, { text: "", kind: "none" }];
     // layer names like "bottom_row" read fine as just "bottom" on a small pill
-    if (val in config.layers) return [mv, { text: "→" + shortLayer(val.split(/[_\s-]/)[0]), kind: "layer" }];
+    if (val in config.layers) return [mv, { text: shortLayer(layerWord(val)), kind: "layer" }];
     return [mv, { text: prettyKey(val), kind: "key" }];
   }));
 }
@@ -393,7 +393,7 @@ function buildMapping() {
       c.dataset.move = mv;
       c.title = `${mv}: ${val == null ? "unmapped" : isLayer ? `switch to layer "${val}"` : `types ${prettyKey(val)}`}`;
       if (isLayer) {
-        c.append(el("b", "", "→"), el("small", "", layerWord(val)));
+        c.append(el("small", "", layerWord(val))); // the layer colour marks it as a switch
       } else {
         c.textContent = val == null ? "·" : prettyKey(val);
       }
