@@ -414,6 +414,24 @@
       @keyframes fall {
         to { transform: translate(var(--dx, 0), 105vh) rotate(var(--rot, 540deg)); opacity: .2; }
       }
+      .confetti.burst { position: fixed; z-index: 3000; }
+
+      /* ---------- solve mode ---------- */
+      #solveBtn.active { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+      .solve-card { gap: .75rem; padding: 1rem; text-align: center; overflow-y: auto; justify-content: safe center; background: var(--panel); }
+      .solve-card .next-label { font: 800 .68rem "Nunito", sans-serif; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); margin-bottom: -.6rem; }
+      .solve-card .big { font-size: 4.5rem; }
+      .solve-card .big.thinking { animation: pulse 1s infinite; }
+      .solve-card .grid { grid-template-columns: repeat(3, auto); }
+      .solve-text { font-size: .85rem; color: var(--muted); max-width: 30rem; }
+      .solve-text b { color: var(--text); }
+      .solve-text.warn { color: var(--warn); }
+      .solve-seq { display: flex; flex-wrap: wrap; justify-content: center; gap: .35rem; max-width: 34rem; }
+      .solve-seq .kbd:not(.target) { opacity: .7; }
+      .solve-seq .kbd.target { animation: none; }
+      .solve-meter { width: min(20rem, 80%); height: 8px; border-radius: 999px; background: var(--panel-2); overflow: hidden; }
+      .solve-meter i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--accent), var(--layer)); transition: width .3s; }
+      .tag.solve { color: var(--accent); border-color: rgba(var(--accent-rgb), .45); }
 
       .hint-bar {
         display: flex; align-items: center; gap: .55rem; flex-wrap: wrap;
@@ -568,7 +586,7 @@
       <!-- left: cube + mapping -->
       <section class="col">
         <div class="panel grow c-blue cube-panel">
-          <h2>Live cube <span class="spacer"></span><button class="ghost" id="cubeSettingsBtn" aria-expanded="false" aria-controls="cubeSettingsPop">⚙️ Settings</button></h2>
+          <h2>Live cube <span class="spacer"></span><button class="ghost" id="solveBtn" aria-pressed="false" title="Pause typing and get guided back to solved in the fewest turns">🧩 Solve</button><button class="ghost" id="cubeSettingsBtn" aria-expanded="false" aria-controls="cubeSettingsPop">⚙️ Settings</button></h2>
 
           <div class="settings-pop" id="cubeSettingsPop" hidden>
             <label class="setting"><span class="name">Move labels<span class="desc">Arrows and letters on the cube for what each move types</span></span>
@@ -659,6 +677,7 @@
             <div class="test-display" id="testDisplay"></div>
             <div class="focus-hint"><span>👆 Click here to start</span></div>
             <div class="result" id="resultCard" hidden></div>
+            <div class="result solve-card" id="solveCard" hidden aria-live="polite"></div>
           </div>
           <div class="hint-bar" id="hintBar" hidden></div>
         </div>

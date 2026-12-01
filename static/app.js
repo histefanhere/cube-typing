@@ -3,8 +3,9 @@ import {
   debugKeyboardConnect,
 } from "cubing/bluetooth";
 import { TOP_100, SNIPPETS } from "./words.js";
-import { CubeView } from "./cube3d.js";
+import { CubeView, parseMove } from "./cube3d.js";
 import { Gyro } from "./gyro.js";
+import { CubeSolver } from "./solver.js";
 
 const debug = new URL(location.href).searchParams.get("debug-keyboard") === "true";
 const $ = (id) => document.getElementById(id);
@@ -153,7 +154,7 @@ function renderMapping() {
   $("mappingLayer").textContent = currentLayer ?? "";
   if (!config) return;
   placeMapRows();
-  cubeView.setMapping(cubeLabels(config.layers[currentLayer] ?? {}));
+  cubeView.setMapping(solving ? solveLabels() : cubeLabels(config.layers[currentLayer] ?? {}));
   renderHint();
 }
 
@@ -590,16 +591,21 @@ function twistLogo(move) {
 
 function onMove(leaf) {
   const s = leaf && typeof leaf.toString === "function" ? leaf.toString() : String(leaf);
-  totalMoves++;
-  updateMovesPerChar();
+  solver.applyMove(s);
   showLastMove(s);
   twistLogo(s);
-  postMove(s);
   cubeView.applyMove(s);
+  if (solving) { solveMove(s); return; } // solving types nothing
+  solveCard.hidden = true; // twisting on after a solve: back to typing
+  totalMoves++;
+  updateMovesPerChar();
+  postMove(s);
 }
 
 /** Reset the on-screen cube to solved, to resync it with a solved physical cube. */
 function resetCubeView() {
+  if (solving) stopSolve();
+  solver.reset();
   cubeView.reset();
   const el = $("lastMove");
   el.replaceChildren();
@@ -611,6 +617,263 @@ function resetCubeView() {
 }
 
 $("resetCube").addEventListener("click", resetCubeView);
+
+/* ------------------------------------------------------------------ */
+/* Solve mode: guide the cube back to solved in the fewest turns        */
+/* ------------------------------------------------------------------ */
+
+const solver = new CubeSolver();
+if (debug) Object.assign(window, { solver, cubeMove: onMove }); // try solving from the console
+const solveBtn = $("solveBtn");
+const solveCard = $("solveCard");
+const OPPOSITE = { U: "D", D: "U", R: "L", L: "R", F: "B", B: "F" };
+
+/**
+ * The solve in progress, or null while typing.
+ *  plan:    turns still to make, as { face, amt } with amt the clockwise quarter
+ *           turns (1, 2 or 3); null until the solver's first answer arrives
+ *  optimal: the plan is proven to be the fewest turns
+ *  patched: the cube left the plan and the plan was fixed up by hand; a better
+ *           one is on its way from the solver
+ */
+let solving = null;
+
+const stepName = ({ face, amt }) => face + ["", "", "2", "'"][amt];
+const planTurns = (plan) => plan.reduce((n, t) => n + (t.amt === 2 ? 2 : 1), 0);
+/** The quarter turn that starts a step. A half turn works either way; show it clockwise. */
+const stepMove = ({ face, amt }) => face + (amt === 3 ? "'" : "");
+const quarterTurns = (turns) => ((turns % 4) + 4) % 4;
+
+function toPlan(moves) {
+  return moves.map((mv) => {
+    const m = parseMove(mv);
+    return { face: m.face, amt: quarterTurns(m.turns) };
+  });
+}
+
+/**
+ * Put a turn in front of the plan, merging it with the first turn of the same
+ * face (which may sit behind a turn of the opposite face: those commute).
+ */
+function prependStep(plan, step) {
+  const j = plan[0]?.face === OPPOSITE[step.face] && plan[1]?.face === step.face ? 1 : 0;
+  if (plan[j]?.face !== step.face) { plan.unshift(step); return; }
+  const amt = (plan[j].amt + step.amt) % 4;
+  if (amt) plan[j] = { face: step.face, amt };
+  else plan.splice(j, 1);
+}
+
+async function startSolve() {
+  if (solving) { stopSolve(); return; }
+  await solver.ready;
+  if (solver.isSolved()) { showSolveDone(null); return; }
+  solving = { plan: null, optimal: false, patched: false, offPlan: false, busy: false, error: null,
+              turns: 0, startTime: performance.now(), firstPlan: null, firstOptimal: false };
+  cubeView.setLabelsVisible(true); // the guide lives on the cube
+  sys(["Solve mode on: ", ["moves won't type anything until the cube is solved.", "muted"]]);
+  renderSolve();
+  runSolve();
+}
+
+function stopSolve() {
+  solving = null;
+  solveCard.hidden = true;
+  cubeView.setLabelsVisible(labelsToggle.checked);
+  renderSolve();
+  sys("Solve mode off: back to typing.", "muted");
+}
+
+/** Ask the solver for the way back from the cube's current state. */
+async function runSolve() {
+  const s = solving;
+  if (!s || s.busy) return;
+  s.busy = true;
+  s.error = null;
+  const at = s.turns;
+  let res;
+  try {
+    res = await solver.solve();
+  } catch (err) {
+    if (solving !== s) return;
+    s.busy = false;
+    s.error = err?.message ?? String(err);
+    sys("Solver error: " + s.error, "err");
+    renderSolve();
+    return;
+  }
+  if (solving !== s) return;
+  s.busy = false;
+  if (s.turns !== at) {
+    // the cube moved while the solver was thinking, so this answer is for an old state
+    if (!s.plan || s.patched) runSolve();
+    return;
+  }
+  const plan = toPlan(res.moves);
+  if (!s.plan || planTurns(plan) <= planTurns(s.plan)) {
+    s.plan = plan;
+    s.optimal = res.optimal;
+  }
+  s.patched = false;
+  if (s.firstPlan == null) {
+    s.firstPlan = planTurns(s.plan);
+    s.firstOptimal = s.optimal;
+    sys(["Solution: ", [s.plan.map(stepName).join(" "), "mv-name"],
+      ["  " + s.firstPlan + " turns, " + (s.optimal ? "the fewest possible" : "the shortest found in time"), "muted"]]);
+  }
+  renderSolve();
+}
+
+/** A move made while solving: follow the plan, or adjust it if the cube went elsewhere. */
+function solveMove(mv) {
+  const s = solving;
+  s.turns++;
+  cubeView.flash(mv);
+  logs.logMoves.add([[mv, "mv-name"], " ", ["→ ", "arrow"], ["solve", "tag solve"]]);
+  if (solver.isSolved()) { finishSolve(); return; }
+
+  const m = parseMove(mv);
+  if (!m) {
+    s.plan = null; // not a face turn: start over from the new state
+  } else if (s.plan) {
+    const before = planTurns(s.plan);
+    // the plan from here is: undo this move, then the old plan
+    prependStep(s.plan, { face: m.face, amt: quarterTurns(-m.turns) });
+    s.offPlan = planTurns(s.plan) >= before;
+    if (s.offPlan) {
+      s.optimal = false;
+      s.patched = true;
+    }
+  }
+  if (!s.plan || s.patched) runSolve();
+  renderSolve();
+}
+
+function finishSolve() {
+  const s = solving;
+  solving = null;
+  cubeView.setLabelsVisible(labelsToggle.checked);
+  renderSolve();
+  showSolveDone(s);
+  burstConfetti();
+  sys([["Solved! ", "ok"], `${s.turns} turns in ${((performance.now() - s.startTime) / 1000).toFixed(1)}s`]);
+}
+
+/** The card shown once the cube is solved; null when it already was. */
+function showSolveDone(s) {
+  const stat = (name, value) => `<div><div class="label">${name}</div><div class="value">${value}</div></div>`;
+  if (!s) {
+    solveCard.innerHTML = `
+      <div class="pb">✨ Already solved</div>
+      <div class="solve-text">The live cube is solved, so there's nothing to do.<br>
+        If yours isn't, solve it by hand and use <b>Settings → Reset to solved</b> to resync.</div>
+      <div class="actions"><button id="solveDoneBtn">Back to typing</button></div>`;
+  } else {
+    const secs = (performance.now() - s.startTime) / 1000;
+    solveCard.innerHTML = `
+      <div class="pb is-pb">🎉 Solved!</div>
+      <div class="big">${s.turns}<small>turns</small></div>
+      <div class="grid">
+        ${stat("Time", secs.toFixed(1) + "s")}
+        ${s.firstPlan != null ? stat(s.firstOptimal ? "Fewest possible" : "Plan", s.firstPlan) : ""}
+        ${s.firstPlan != null ? stat("Extra turns", Math.max(0, s.turns - s.firstPlan)) : ""}
+      </div>
+      <div class="actions"><button id="solveDoneBtn">Back to typing</button>
+        <span class="muted">or just keep twisting</span></div>`;
+  }
+  solveCard.hidden = false;
+  $("solveDoneBtn").addEventListener("click", () => { solveCard.hidden = true; testInput.focus(); });
+}
+
+function renderSolve() {
+  solveBtn.classList.toggle("active", !!solving);
+  solveBtn.textContent = solving ? "✕ Stop solving" : "🧩 Solve";
+  solveBtn.setAttribute("aria-pressed", String(!!solving));
+  if (solving) renderSolveCard();
+  // cube labels, the hint bar and the layout diagram all follow the mode
+  if (config) renderMapping();
+  else { cubeView.setMapping(solving ? solveLabels() : {}); renderHint(); }
+}
+
+function renderSolveCard() {
+  const s = solving;
+  const el = (tag, cls, text) => Object.assign(document.createElement(tag), { className: cls, ...(text != null && { textContent: text }) });
+  const button = (text, onClick, cls = "") => {
+    const b = el("button", cls, text);
+    b.addEventListener("click", onClick);
+    return b;
+  };
+  const parts = [el("div", "pb", "🧩 Solve mode · typing paused")];
+
+  if (s.error && !s.plan) {
+    parts.push(el("div", "solve-text", "The solver ran into a problem: " + s.error),
+      el("div", "actions"));
+    parts.at(-1).append(button("Try again", runSolve), button("Stop solving", stopSolve, "ghost"));
+  } else if (!s.plan) {
+    parts.push(el("div", "big thinking", "…"), el("div", "solve-text", "Finding the fewest turns back to solved…"),
+      el("div", "actions"));
+    parts.at(-1).append(button("Stop solving", stopSolve, "ghost"));
+  } else {
+    const plan = s.plan, left = planTurns(plan);
+    parts.push(el("div", "next-label", "Next turn"));
+    parts.push(el("div", "big", stepName(plan[0])));
+    if (plan[0].amt === 2) parts.push(el("div", "solve-text", "twice, either way round"));
+
+    const seq = el("div", "solve-seq");
+    plan.forEach((step, i) => seq.appendChild(kbd(stepName(step), i ? "" : "target")));
+    parts.push(seq);
+
+    const meter = el("div", "solve-meter");
+    const total = Math.max(left, s.firstPlan ?? left);
+    meter.appendChild(el("i")).style.width = Math.round((1 - left / total) * 100) + "%";
+    parts.push(meter);
+
+    const meta = el("div", "solve-text");
+    meta.append(`${left} turn${left === 1 ? "" : "s"} to go · `);
+    meta.append(s.optimal ? el("span", "ok", "✓ fewest possible")
+      : s.busy ? el("span", "", "looking for a shorter way…")
+      : el("span", "", "shortest found in time"));
+    parts.push(meta);
+    if (s.offPlan) parts.push(el("div", "solve-text warn", "That turn wasn't in the plan, so the plan has changed."));
+
+    parts.push(el("div", "actions"));
+    parts.at(-1).append(button("Stop solving", stopSolve, "ghost"));
+  }
+  solveCard.replaceChildren(...parts);
+  solveCard.hidden = false;
+}
+
+/** Cube labels while solving: just the next turn. */
+function solveLabels() {
+  const next = solving?.plan?.[0];
+  return Object.fromEntries(MOVES.map((mv) => [mv,
+    next && mv === stepMove(next) ? { text: stepName(next), kind: "key" } : { text: "", kind: "none" }]));
+}
+
+/** The hint bar while solving, like the typing hint. Returns the move to highlight. */
+function renderSolveHint() {
+  const muted = (text) => Object.assign(document.createElement("span"), { textContent: text });
+  hintBar.hidden = false;
+  const plan = solving.plan;
+  if (!plan) {
+    hintBar.replaceChildren(muted("Solve"), muted(solving.error ? "the solver hit a problem" : "finding the fewest turns…"));
+    return null;
+  }
+  const SHOW = 8;
+  hintBar.replaceChildren(muted("Turn"), kbd(stepName(plan[0]), "target"));
+  if (plan.length > 1) {
+    hintBar.appendChild(muted("then"));
+    plan.slice(1, SHOW).forEach((step, i) => {
+      if (i) hintBar.appendChild(muted("→"));
+      hintBar.appendChild(kbd(stepName(step)));
+    });
+    if (plan.length > SHOW) hintBar.appendChild(muted(`+${plan.length - SHOW} more`));
+  } else {
+    hintBar.appendChild(muted("and it's solved!"));
+  }
+  return stepMove(plan[0]);
+}
+
+solveBtn.addEventListener("click", startSolve);
 
 /* ------------------------------------------------------------------ */
 /* Connection                                                          */
@@ -1254,11 +1517,11 @@ function finishTest() {
 }
 
 /** A burst of cube-colored confetti pieces for the result card. */
-function confetti() {
+function confetti(count = 70) {
   const box = document.createElement("div");
   box.className = "confetti";
   const colors = ["--c-red", "--c-orange", "--c-yellow", "--c-green", "--c-blue", "--layer", "--accent"];
-  for (let i = 0; i < 70; i++) {
+  for (let i = 0; i < count; i++) {
     const p = document.createElement("i");
     p.style.left = Math.random() * 100 + "%";
     p.style.background = `var(${colors[i % colors.length]})`;
@@ -1270,6 +1533,14 @@ function confetti() {
     box.appendChild(p);
   }
   return box;
+}
+
+/** Confetti over the whole page, e.g. for a solved cube. */
+function burstConfetti() {
+  const box = confetti(180);
+  box.classList.add("burst");
+  document.body.appendChild(box);
+  setTimeout(() => box.remove(), 4200);
 }
 
 /* --- rendering ------------------------------------------------------- */
@@ -1371,6 +1642,11 @@ function kbd(text, cls = "", title = "") {
 }
 
 function renderHint() {
+  if (solving) {
+    $("mappingNet").querySelectorAll(".map-cell.next").forEach((el) => el.classList.remove("next"));
+    cubeView.setNextMove(renderSolveHint());
+    return;
+  }
   const show = settings.hint && settings.mode !== "zen" && test && !test.done;
   hintBar.hidden = !show;
   let first = null;
