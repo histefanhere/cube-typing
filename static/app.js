@@ -146,7 +146,6 @@ function prettyKey(v) {
 function setLayer(layer) {
   if (layer === currentLayer) return;
   currentLayer = layer;
-  $("layerPill").textContent = layer ?? "—";
   renderMapping();
 }
 

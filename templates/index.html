@@ -138,7 +138,6 @@
         background: var(--panel); border: 2px solid var(--border);
         font-size: .82rem; font-weight: 700; color: var(--muted);
       }
-      .pill strong { color: var(--layer); font-weight: 700; font-family: var(--mono); }
       .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--faint); }
       .dot.ok { background: var(--good); box-shadow: 0 0 0 3px rgba(63, 224, 143, .25); animation: heartbeat 2.4s ease-in-out infinite; }
       .dot.busy { background: var(--warn); animation: pulse 1s infinite; }
@@ -538,7 +537,6 @@
       <div class="logo" aria-hidden="true"><i style="background:var(--c-red)"></i><i style="background:var(--c-orange)"></i><i style="background:var(--c-yellow)"></i><i style="background:var(--c-green)"></i><i style="background:var(--c-white)"></i><i style="background:var(--c-blue)"></i><i style="background:var(--c-yellow)"></i><i style="background:var(--c-red)"></i><i style="background:var(--c-green)"></i></div>
       <h1><span><span class="word-cube">Cube</span> Typing</span> <span class="tagline">twist to type ✨</span></h1>
       <div class="spacer"></div>
-      <div class="pill" title="Active mapping layer">Layer <strong id="layerPill">—</strong></div>
       <div class="pill"><span class="dot" id="statusDot"></span><span id="status">Not connected</span></div>
       <span class="seg" id="viewSeg" role="group" aria-label="View">
         <button data-view="simple" title="Hide the moves, output and system logs">Simple</button>
