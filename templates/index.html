@@ -8,6 +8,8 @@
       // Apply the saved theme (or the OS preference) before first paint.
       document.documentElement.dataset.theme = localStorage.getItem("theme")
         || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+      // Simple view hides the moves / output / system logs column.
+      document.documentElement.dataset.view = localStorage.getItem("view") || "advanced";
     </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -165,6 +167,11 @@
       button.ghost:active { transform: scale(.94); }
       #themeBtn { min-width: 2.4rem; padding: .3rem .6rem; font-size: 1rem; background: var(--panel); }
       #themeBtn:hover { transform: rotate(-20deg) scale(1.08); }
+      header .seg { background: var(--panel); }
+
+      /* simple view: drop the logs column and let the rest spread out */
+      :root[data-view="simple"] .col.logs { display: none; }
+      :root[data-view="simple"] main { grid-template-columns: minmax(300px, 1fr) minmax(420px, 1.5fr); }
 
       /* ---------- grid ---------- */
       main {
@@ -460,9 +467,10 @@
         main { grid-template-columns: 1fr 1fr; grid-template-rows: auto; }
         .col.logs { grid-column: 1 / -1; }
         .col.logs .panel { min-height: 220px; }
+        :root[data-view="simple"] main { grid-template-columns: 1fr 1fr; }
       }
       @media (max-width: 720px) {
-        main { grid-template-columns: 1fr; }
+        main, :root[data-view="simple"] main { grid-template-columns: 1fr; }
         header h1 .tagline { display: none; }
       }
     </style>
@@ -495,6 +503,10 @@
       <div class="spacer"></div>
       <div class="pill" title="Active mapping layer">Layer <strong id="layerPill">—</strong></div>
       <div class="pill"><span class="dot" id="statusDot"></span><span id="status">Not connected</span></div>
+      <span class="seg" id="viewSeg" role="group" aria-label="View">
+        <button data-view="simple" title="Hide the moves, output and system logs">Simple</button>
+        <button data-view="advanced" title="Show the moves, output and system logs">Advanced</button>
+      </span>
       <button class="ghost" id="themeBtn" title="Toggle light / dark mode" aria-label="Toggle light / dark mode"></button>
       <button id="connect">🔌 Connect cube</button>
     </header>

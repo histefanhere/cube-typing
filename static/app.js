@@ -469,6 +469,21 @@ themeBtn.addEventListener("click", () => {
 matchMedia("(prefers-color-scheme: light)").addEventListener("change", (e) => {
   if (!localStorage.getItem("theme")) applyTheme(e.matches ? "light" : "dark");
 });
+/* --- simple / advanced view toggle --- */
+const viewButtons = document.querySelectorAll("#viewSeg button");
+function applyView(view) {
+  document.documentElement.dataset.view = view;
+  viewButtons.forEach((b) => {
+    b.classList.toggle("active", b.dataset.view === view);
+    b.setAttribute("aria-pressed", String(b.dataset.view === view));
+  });
+}
+applyView(document.documentElement.dataset.view);
+viewButtons.forEach((b) => b.addEventListener("click", () => {
+  localStorage.setItem("view", b.dataset.view);
+  applyView(b.dataset.view);
+}));
+
 const PAD = { l: 40, r: 14, t: 14, b: 24 };
 let hoverX = null;
 
