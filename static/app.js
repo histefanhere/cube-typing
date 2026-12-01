@@ -637,6 +637,9 @@ async function connect() {
     // Cubes with a gyroscope (e.g. GoCube, some GAN cubes) report orientation
     // here; the live cube and its move labels turn along with them.
     puzzle.addOrientationListener((e) => gyro.feed(e.quaternion));
+
+    watchBattery(puzzle).catch((err) =>
+      sys("Couldn't read the cube battery: " + (err?.message ?? err), "muted"));
   } catch (err) {
     setStatus("Retry connecting", "err", "Connection failed: click to try again");
     connectButton.disabled = false;
@@ -645,6 +648,138 @@ async function connect() {
 }
 
 connectButton.addEventListener("click", connect);
+
+/* ------------------------------------------------------------------ */
+/* Battery                                                             */
+/* ------------------------------------------------------------------ */
+
+// cubing.js has no battery API for GoCube or GiiKER (cubing/cubing.js#17), so we
+// ask the cube ourselves. Both work the same way: write a one-byte command to one
+// characteristic and read the reply from a notifying one. The pieces we need come
+// from cubing.js internals (`server` and the characteristic it reads moves from).
+const BATTERY_POLL_MS = 60_000;
+
+/**
+ * GoCube: Nordic UART service, the same one cubing.js reads moves from.
+ * Frames are 0x2A, length, type, payload…, checksum, 0x0D, 0x0A. A battery frame
+ * is 7 bytes, which cubing.js's own handler reads as zero moves, so asking for
+ * it doesn't produce phantom moves.
+ */
+async function goCubeBattery(puzzle) {
+  const notify = puzzle.goCubeStateCharacteristic;
+  if (!notify) return null;
+  return {
+    notify,
+    write: await notify.service.getCharacteristic("6e400002-b5a3-f393-e0a9-e50e24dcca9e"),
+    command: 0x32,
+    parse: (v) => (v.byteLength >= 4 && v.getUint8(0) === 0x2a && v.getUint8(2) === 0x05
+      ? v.getUint8(3) : null),
+  };
+}
+
+/**
+ * GiiKER (i3, i3S…): moves come from service aadb, but commands live on a second
+ * service, aaaa: write 0xB5 to aaac and the reply on aaab is 0xB5, then the level
+ * (see cubing/cubing.js#18). cubing.js never listens to aaab, so its move handling
+ * is untouched. The cube also sends the reply by itself when the level changes.
+ */
+async function giikerBattery(puzzle) {
+  if (puzzle.cubeCharacteristic?.uuid !== "0000aadc-0000-1000-8000-00805f9b34fb") return null;
+  let service;
+  try {
+    service = await puzzle.server.getPrimaryService("0000aaaa-0000-1000-8000-00805f9b34fb");
+  } catch (err) {
+    // SecurityError: the browser wasn't allowed this service when the cube was picked
+    // (cubing.js falls back to "show all devices" after two failed pairings, and that
+    // list leaves it out). NotFoundError: this model doesn't have the service.
+    throw new Error(err?.name === "SecurityError"
+      ? "the browser blocked the GiiKER command service; reload the page and connect again"
+      : err?.name === "NotFoundError"
+        ? "this GiiKER model has no command service (aaaa)"
+        : (err?.message ?? String(err)));
+  }
+  const notify = await service.getCharacteristic("0000aaab-0000-1000-8000-00805f9b34fb");
+  await notify.startNotifications();
+  return {
+    notify,
+    write: await service.getCharacteristic("0000aaac-0000-1000-8000-00805f9b34fb"),
+    command: 0xb5,
+    // csTimer, which reads GiiKER batteries fine, writes with a response
+    preferResponse: true,
+    // aaab only carries replies to commands, so anything else there is worth seeing
+    logOther: true,
+    parse: (v) => (v.byteLength >= 2 && v.getUint8(0) === 0xb5 ? v.getUint8(1) : null),
+  };
+}
+
+const hex = (v) => [...new Uint8Array(v.buffer, v.byteOffset, v.byteLength)]
+  .map((b) => b.toString(16).padStart(2, "0")).join(" ");
+
+const batteryPill = $("batteryPill");
+
+/** Show a 0–100 charge level in the header pill, or hide the pill for null. */
+function showBattery(level) {
+  batteryPill.hidden = level == null;
+  if (level == null) return;
+  level = Math.max(0, Math.min(100, Math.round(level)));
+  $("batteryText").textContent = level + "%";
+  $("batteryFill").style.width = level + "%";
+  batteryPill.classList.toggle("low", level <= 30 && level > 15);
+  batteryPill.classList.toggle("critical", level <= 15);
+  batteryPill.title = `Cube battery: ${level}%`;
+}
+
+/** Start showing the battery level of a connected puzzle, if we know how to read it. */
+async function watchBattery(puzzle) {
+  const server = puzzle.server;
+  if (!server) return;
+  const channel = (await goCubeBattery(puzzle)) ?? (await giikerBattery(puzzle));
+  if (!channel) return;
+  const { notify, write, parse } = channel;
+
+  // Problems are logged once each, so a cube that never answers is visible
+  // without filling the log every poll.
+  let gotLevel = false, loggedOther = false, loggedWriteError = false;
+
+  const onFrame = (e) => {
+    const level = parse(e.target.value);
+    if (level != null) {
+      gotLevel = true;
+      showBattery(level);
+    } else if (channel.logOther && !loggedOther) {
+      loggedOther = true;
+      sys("Battery: unrecognised reply from the cube: " + hex(e.target.value), "muted");
+    }
+  };
+  notify.addEventListener("characteristicvaluechanged", onFrame);
+
+  const command = new Uint8Array([channel.command]);
+  const withResponse = channel.preferResponse
+    ? write.properties.write || !write.properties.writeWithoutResponse
+    : !write.properties.writeWithoutResponse;
+  const request = () => (withResponse
+    ? write.writeValueWithResponse(command)
+    : write.writeValueWithoutResponse(command)
+  ).catch((err) => {
+    // a missed poll is fine; the next one will try again
+    if (loggedWriteError) return;
+    loggedWriteError = true;
+    sys("Battery: couldn't ask the cube: " + (err?.message ?? err), "muted");
+  });
+  const timer = setInterval(request, BATTERY_POLL_MS);
+  const replyCheck = setTimeout(() => {
+    if (!gotLevel) sys("Battery: the cube hasn't answered the battery request yet.", "muted");
+  }, 5000);
+
+  server.device.addEventListener("gattserverdisconnected", () => {
+    clearInterval(timer);
+    clearTimeout(replyCheck);
+    notify.removeEventListener("characteristicvaluechanged", onFrame);
+    showBattery(null);
+  }, { once: true });
+
+  await request();
+}
 
 /* ------------------------------------------------------------------ */
 /* Typing speed                                                        */
