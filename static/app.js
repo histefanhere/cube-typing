@@ -200,6 +200,14 @@ function setSeeThrough(on) {
 }
 setSeeThrough(localStorage.getItem("cubeSeeThrough") === "on");
 seeThroughToggle.addEventListener("change", () => setSeeThrough(seeThroughToggle.checked));
+const simpleToggle = $("cubeSimpleToggle");
+function setSimpleCube(on) {
+  cubeView.setSimple(on);
+  simpleToggle.checked = on;
+  localStorage.setItem("cubeSimple", on ? "on" : "off");
+}
+setSimpleCube(localStorage.getItem("cubeSimple") === "on");
+simpleToggle.addEventListener("change", () => setSimpleCube(simpleToggle.checked));
 $("resetViewBtn").addEventListener("click", () => cubeView.resetView());
 
 /* --- gyroscope: turn the on-screen cube with the physical one ------ */

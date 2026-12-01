@@ -16,6 +16,9 @@
  *  - Labels are camera-facing sprites (always upright and readable) that fade
  *    out as their face turns away from the viewer (or, in see-through mode,
  *    show dimmed through the cube).
+ *  - Simple mode quiets the cube down so the labels stand out: dark, muted
+ *    stickers and no arrows except for the hinted next move and the flash
+ *    right after a turn.
  */
 import * as THREE from "three";
 
@@ -33,6 +36,9 @@ const FACE_NAMES = Object.keys(FACES);
 
 const DEFAULT_COLORS = { U: "#f4f4f4", D: "#ffd23f", F: "#3ccf6e", B: "#3f8cff", R: "#ff4d4d", L: "#ff9a2e" };
 
+const BODY = "#0d0b16";      // cubie plastic
+const SIMPLE_BODY = "#1d1a2b";
+const SIMPLE_TINT = 0.32;    // how much of each face color the muted stickers keep
 const CUBIE = 0.98;          // cubie body size (1 = no gap)
 const HALF = 1.5;            // half the puzzle's edge length
 const TURN_MS = 140;         // face turn animation
@@ -126,6 +132,7 @@ export class CubeView {
     this.nextMove = null;
     this.showLabels = true;
     this.seeThrough = false;      // also draw hidden faces' labels through the cube
+    this.simple = false;          // muted stickers, arrows only where they help
     this.flashes = new Map();    // move -> flash end time
     this.queue = [];
     this.anim = null;
@@ -170,9 +177,10 @@ export class CubeView {
 
   buildCubies() {
     const bodyGeom = new THREE.BoxGeometry(CUBIE, CUBIE, CUBIE);
-    const bodyMat = new THREE.MeshBasicMaterial({ color: 0x0d0b16 });
+    const bodyMat = (this.bodyMat = new THREE.MeshBasicMaterial());
     const stickerGeom = new THREE.ShapeGeometry(roundedSquare(0.84, 0.13));
-    const stickerMats = Object.fromEntries(FACE_NAMES.map((f) => [f, new THREE.MeshBasicMaterial({ color: this.colors[f] })]));
+    const stickerMats = (this.stickerMats = Object.fromEntries(FACE_NAMES.map((f) => [f, new THREE.MeshBasicMaterial()])));
+    this.applyCubeColors();
     const z = new THREE.Vector3(0, 0, 1);
 
     this.cubies = [];
@@ -192,6 +200,16 @@ export class CubeView {
       }
       this.puzzle.add(cubie);
       this.cubies.push(cubie);
+    }
+  }
+
+  /** Body and sticker colors for the current mode. */
+  applyCubeColors() {
+    const body = new THREE.Color(this.simple ? SIMPLE_BODY : BODY);
+    this.bodyMat.color.copy(body);
+    for (const f of FACE_NAMES) {
+      const c = new THREE.Color(this.colors[f]);
+      this.stickerMats[f].color.copy(this.simple ? body.clone().lerp(c, SIMPLE_TINT) : c);
     }
   }
 
@@ -367,6 +385,12 @@ export class CubeView {
     this.seeThrough = on;
   }
 
+  /** A calmer cube: muted stickers, and arrows only for the next move and flashes. */
+  setSimple(on) {
+    this.simple = on;
+    this.applyCubeColors();
+  }
+
   /** Re-read theme colors (accent / layer) and redraw every label. */
   refreshLabels() {
     const css = getComputedStyle(document.documentElement);
@@ -451,10 +475,17 @@ export class CubeView {
       const { front, back } = this.faces[m.face];
       const hidden = front <= 0.01;
       const isNext = move === this.nextMove;
-      // hidden labels are dimmer so they read as "behind", except the hinted next move
-      const a = hidden ? back * (isNext ? 0.95 : 0.5) : front;
+      // Hidden labels read as "behind", except the hinted next move: dimmed, or on the
+      // simple cube solid grey, so the stickers don't show through and muddy them.
+      const greyed = hidden && this.simple && !isNext;
+      const a = hidden ? back * (isNext || this.simple ? 0.95 : 0.5) : front;
       const on = a > 0.01 && m.kind !== "none";
-      m.arrow.visible = m.sprite.visible = on;
+      const flashEnd = this.flashes.get(move) ?? 0;
+      const flash = flashEnd > now ? (flashEnd - now) / 260 : 0;
+      if (!flash) this.flashes.delete(move);
+      m.sprite.visible = on;
+      // the label's side of the face already tells the turn direction
+      m.arrow.visible = on && (!this.simple || isNext || flash > 0);
       if (!on) continue;
 
       // Hidden faces draw through the cube, and before the visible faces' labels
@@ -465,14 +496,11 @@ export class CubeView {
       m.fill.renderOrder = order + 2;
       m.sprite.renderOrder = order + 3;
 
-      const flashEnd = this.flashes.get(move) ?? 0;
-      const flash = flashEnd > now ? (flashEnd - now) / 260 : 0;
-      if (!flash) this.flashes.delete(move);
-
       m.outline.material.opacity = a;
       m.fill.material.opacity = a;
       m.fill.material.color.copy(m.baseColor).lerp(new THREE.Color(0xfff27a), flash);
       m.sprite.material.opacity = a;
+      m.sprite.material.color.setScalar(greyed ? 0.62 : 1);
 
       const s = (isNext ? pulse : 1) * (1 + 0.15 * flash) * (hidden ? 0.85 : 1);
       m.arrow.scale.setScalar(s);
