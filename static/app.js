@@ -608,9 +608,11 @@ $("resetCube").addEventListener("click", resetCubeView);
 /* Connection                                                          */
 /* ------------------------------------------------------------------ */
 
-function setStatus(text, state) {
+/** Show the connection state on the connect button: its label, status light and tooltip. */
+function setStatus(text, state, title = text) {
   statusText.textContent = text;
   statusDot.className = "dot " + (state ?? "");
+  connectButton.title = title;
 }
 
 async function connect() {
@@ -620,7 +622,6 @@ async function connect() {
   try {
     const puzzle = debug ? await debugKeyboardConnect() : await connectSmartPuzzle();
     setStatus("Connected", "ok");
-    connectButton.textContent = "✅ Connected";
     sys("Connected to puzzle.", "ok");
     testInput.focus();
     puzzle.addAlgLeafListener((e) => onMove(e.latestAlgLeaf));
@@ -629,7 +630,7 @@ async function connect() {
     // here; the live cube and its move labels turn along with them.
     puzzle.addOrientationListener((e) => gyro.feed(e.quaternion));
   } catch (err) {
-    setStatus("Connection failed", "err");
+    setStatus("Retry connecting", "err", "Connection failed: click to try again");
     connectButton.disabled = false;
     sys("Connect error: " + (err?.message ?? err), "err");
   }

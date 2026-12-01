@@ -132,12 +132,6 @@
       @keyframes shimmer { to { background-position: 200% 0; } }
       header h1 .tagline { font: 600 .85rem "Nunito", sans-serif; color: var(--muted); }
       .spacer { flex: 1; }
-      .pill {
-        display: inline-flex; align-items: center; gap: .45rem;
-        padding: .3rem .8rem; border-radius: 999px;
-        background: var(--panel); border: 2px solid var(--border);
-        font-size: .82rem; font-weight: 700; color: var(--muted);
-      }
       .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--faint); }
       .dot.ok { background: var(--good); box-shadow: 0 0 0 3px rgba(63, 224, 143, .25); animation: heartbeat 2.4s ease-in-out infinite; }
       .dot.busy { background: var(--warn); animation: pulse 1s infinite; }
@@ -155,7 +149,12 @@
       button:hover { transform: translate(-1px, -1px); box-shadow: 4px 4px 0 var(--ink); }
       button:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--ink); }
       button:disabled { cursor: default; background: var(--panel-2); color: var(--muted); transform: none; box-shadow: 2px 2px 0 var(--ink); }
+      #connect { display: inline-flex; align-items: center; gap: .5rem; white-space: nowrap; }
+      #connect .dot { flex: none; }
       #connect:not(:disabled) { background: var(--c-green); color: #0b2a1a; }
+      /* status light: a dark ring keeps it readable on the green button */
+      #connect .dot:not(.ok) { box-shadow: 0 0 0 2px rgba(0, 0, 0, .22); }
+      #connect:not(:disabled) .dot:not(.err) { background: #f4fff8; }
       button.ghost {
         background: transparent; color: var(--muted); border-color: var(--border); box-shadow: none;
         padding: .2rem .7rem; font-size: .78rem; font-weight: 500;
@@ -537,13 +536,12 @@
       <div class="logo" aria-hidden="true"><i style="background:var(--c-red)"></i><i style="background:var(--c-orange)"></i><i style="background:var(--c-yellow)"></i><i style="background:var(--c-green)"></i><i style="background:var(--c-white)"></i><i style="background:var(--c-blue)"></i><i style="background:var(--c-yellow)"></i><i style="background:var(--c-red)"></i><i style="background:var(--c-green)"></i></div>
       <h1><span><span class="word-cube">Cube</span> Typing</span> <span class="tagline">twist to type ✨</span></h1>
       <div class="spacer"></div>
-      <div class="pill"><span class="dot" id="statusDot"></span><span id="status">Not connected</span></div>
       <span class="seg" id="viewSeg" role="group" aria-label="View">
         <button data-view="simple" title="Hide the moves, output and system logs">Simple</button>
         <button data-view="advanced" title="Show the moves, output and system logs">Advanced</button>
       </span>
       <button class="ghost" id="themeBtn" title="Toggle light / dark mode" aria-label="Toggle light / dark mode"></button>
-      <button id="connect">🔌 Connect cube</button>
+      <button id="connect" title="Not connected"><span class="dot" id="statusDot"></span><span id="status">Connect cube</span></button>
     </header>
 
     <main>
