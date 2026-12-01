@@ -89,8 +89,8 @@ class Log {
 }
 
 const logs = {
-  logMoves: new Log($("logMoves"), $("countMoves"), "Twist the cube to see moves here."),
-  logOutput: new Log($("logOutput"), $("countOutput"), "Keys pressed and layer switches appear here."),
+  logMoves: new Log($("logMoves"), $("countMoves"), "Give the cube a twist 🌀 and moves land here."),
+  logOutput: new Log($("logOutput"), $("countOutput"), "Keys and layer hops show up here ⌨️"),
   logSystem: new Log($("logSystem"), null, ""),
 };
 const sys = (text, cls = "") => logs.logSystem.add(text, cls);
@@ -253,6 +253,9 @@ function showLastMove(s) {
   small.textContent = "LAST MOVE";
   el.append(small, s);
   el.style.opacity = ".9";
+  el.classList.remove("pop");
+  void el.offsetWidth; // restart the pop animation
+  el.classList.add("pop");
   clearTimeout(lastMoveTimer);
   lastMoveTimer = setTimeout(() => (el.style.opacity = ".25"), 1500);
 }
@@ -344,7 +347,7 @@ async function connect() {
   try {
     const puzzle = debug ? await debugKeyboardConnect() : await connectSmartPuzzle();
     setStatus("Connected", "ok");
-    connectButton.textContent = "Connected";
+    connectButton.textContent = "✅ Connected";
     sys("Connected to puzzle.", "ok");
     testInput.focus();
     puzzle.addAlgLeafListener((e) => onMove(e.latestAlgLeaf));
@@ -494,7 +497,7 @@ function drawChart() {
   ctx.clearRect(0, 0, w, h);
 
   // grid + y labels
-  ctx.font = "11px system-ui, sans-serif";
+  ctx.font = "700 11px Nunito, system-ui, sans-serif";
   ctx.fillStyle = COLORS.text;
   ctx.strokeStyle = COLORS.grid;
   ctx.lineWidth = 1;
@@ -534,8 +537,9 @@ function drawChart() {
   ctx.beginPath();
   samples.forEach((s, i) => (i ? ctx.lineTo(x(s.t), y(s.wpm)) : ctx.moveTo(x(s.t), y(s.wpm))));
   ctx.strokeStyle = COLORS.line;
-  ctx.lineWidth = 2;
+  ctx.lineWidth = 3;
   ctx.lineJoin = "round";
+  ctx.lineCap = "round";
   ctx.stroke();
 
   // current-value dot
@@ -571,10 +575,10 @@ function drawChart() {
 
 function dot(cx, cy) {
   ctx.beginPath();
-  ctx.arc(cx, cy, 4.5, 0, Math.PI * 2);
+  ctx.arc(cx, cy, 6, 0, Math.PI * 2);
   ctx.fillStyle = COLORS.line;
   ctx.strokeStyle = COLORS.surface;
-  ctx.lineWidth = 2;
+  ctx.lineWidth = 3;
   ctx.fill();
   ctx.stroke();
 }
@@ -799,7 +803,7 @@ function finishTest() {
 
   const stat = (name, value) => `<div><div class="label">${name}</div><div class="value">${value}</div></div>`;
   resultCard.innerHTML = `
-    <div class="pb">${prev == null ? "First result for this test" : isPb ? "New personal best!" : `Best: ${prev.toFixed(0)} wpm`}</div>
+    <div class="pb${isPb ? " is-pb" : ""}">${prev == null ? "✨ First result for this test" : isPb ? "🏆 New personal best!" : `Best: ${prev.toFixed(0)} wpm · keep twisting!`}</div>
     <div class="big">${wpm.toFixed(0)}<small>wpm</small></div>
     <div class="grid">
       ${stat("Raw", raw.toFixed(0))}
@@ -813,9 +817,29 @@ function finishTest() {
       ${settings.mode === "words" ? `<button class="ghost" id="repeatBtn">Repeat these words</button>` : ""}
       <span class="muted">Enter or Tab to continue</span>
     </div>`;
+  if (isPb) resultCard.prepend(confetti());
   resultCard.hidden = false;
   $("nextBtn").addEventListener("click", restartTest);
   $("repeatBtn")?.addEventListener("click", () => { startTest(test.target); testInput.focus(); });
+}
+
+/** A burst of cube-colored confetti pieces for the result card. */
+function confetti() {
+  const box = document.createElement("div");
+  box.className = "confetti";
+  const colors = ["--c-red", "--c-orange", "--c-yellow", "--c-green", "--c-blue", "--layer", "--accent"];
+  for (let i = 0; i < 70; i++) {
+    const p = document.createElement("i");
+    p.style.left = Math.random() * 100 + "%";
+    p.style.background = `var(${colors[i % colors.length]})`;
+    p.style.setProperty("--dx", (Math.random() - 0.5) * 160 + "px");
+    p.style.setProperty("--rot", (Math.random() - 0.5) * 1440 + "deg");
+    p.style.setProperty("--dur", 1.6 + Math.random() * 1.6 + "s");
+    p.style.setProperty("--delay", Math.random() * 0.4 + "s");
+    if (i % 3 === 0) p.style.borderRadius = "50%";
+    box.appendChild(p);
+  }
+  return box;
 }
 
 /* --- rendering ------------------------------------------------------- */
