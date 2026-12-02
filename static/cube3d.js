@@ -9,10 +9,11 @@
  *    stay put while the stickers turn underneath them.
  *  - The whole puzzle sits in one orientation group, posed as
  *      drag offset · home view · device rotation
- *    The home view acts like a camera fixed above and to the right of the
- *    cube in your hand, so turning the cube on its vertical axis keeps white
- *    on top. A gyroscope cube (setOrientation) and the mouse can both turn it
- *    without fighting each other.
+ *    The home view acts like a camera fixed above the cube in your hand: in
+ *    front of green while a gyroscope cube (setOrientation) drives it, above
+ *    and to the right otherwise. Turning the cube on its vertical axis keeps
+ *    white on top. The gyroscope and the mouse can both turn it without
+ *    fighting each other.
  *  - Labels are camera-facing sprites (always upright and readable) that fade
  *    out as their face turns away from the viewer (or, in see-through mode,
  *    show dimmed through the cube). Arrows always run downwards on screen, so a
@@ -152,9 +153,13 @@ export class CubeView {
     this.scene.add(this.root);
     this.puzzle = new THREE.Group();
     this.root.add(this.puzzle);
-    this.homeQ = new THREE.Quaternion()
-      .setFromAxisAngle(new THREE.Vector3(1, 0, 0), 32 * DEG)
-      .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -40 * DEG));
+    // Home views. Without a gyroscope: a ¾ view onto the white-green-red corner,
+    // so three faces show. With one: green straight on (white-green edge nearest),
+    // matching how the calibration asks you to hold the cube.
+    const tilt = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 32 * DEG);
+    this.cornerHomeQ = tilt.clone().multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -40 * DEG));
+    this.frontHomeQ = tilt;
+    this.homeQ = this.cornerHomeQ;
     this.deviceQ = new THREE.Quaternion(); // physical cube's rotation, in screen axes
     this.dragQ = new THREE.Quaternion();   // mouse offset on top, in screen axes
     this.targetQ = this.homeQ.clone();
@@ -273,12 +278,14 @@ export class CubeView {
    */
   setOrientation(q) {
     this.deviceQ.set(q.x, q.y, q.z, q.w).normalize();
+    this.homeQ = this.frontHomeQ;
     this.updateTarget();
   }
 
   /** Drop any device rotation (gyroscope off). */
   clearOrientation() {
     this.deviceQ.identity();
+    this.homeQ = this.cornerHomeQ;
     this.updateTarget();
   }
 
