@@ -26,6 +26,9 @@ This writes `dist/` (`index.html`, `static/` and the layout as `config.json`). S
 static host. Web Bluetooth only works over HTTPS (or on `localhost`), so the host must serve HTTPS.
 Use `--layout` to build with a different layout.
 
+Every push to `main` builds and publishes the site to GitHub Pages
+(`.github/workflows/pages.yml`, enabled under Settings → Pages → Source: GitHub Actions).
+
 ## Other similar projects
 
 https://github.com/ignisco/Smart-Cube-Gaming-Controller
