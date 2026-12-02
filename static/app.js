@@ -6,6 +6,8 @@ import { TOP_100, SNIPPETS } from "./words.js";
 import { CubeView, parseMove } from "./cube3d.js";
 import { Gyro } from "./gyro.js";
 import { CubeSolver } from "./solver.js";
+import { KeyMap } from "./keymap.js";
+import { typeKey } from "./typer.js";
 
 const debug = new URL(location.href).searchParams.get("debug-keyboard") === "true";
 const $ = (id) => document.getElementById(id);
@@ -475,12 +477,17 @@ function flashMove(move, layer) {
 
 async function loadConfig() {
   try {
-    const r = await fetch("/api/config");
+    const r = await fetch("config.json");
+    if (!r.ok) throw new Error(`config.json: HTTP ${r.status}`);
     config = await r.json();
+    keyMap = new KeyMap(config);
     buildMapping();
-    setLayer(config.current_layer);
+    setLayer(keyMap.layer);
     onConfigLoaded();
     sys(["Loaded mapping: ", [Object.keys(config.layers).length + " layers", "muted"], ", start layer ", [config.initial_layer, "layer-name"]]);
+    sys(config.output === "system"
+      ? ["Keys are pressed ", ["system-wide", "layer-name"], " by the local server"]
+      : ["Keys are typed into ", ["this page", "layer-name"]]);
   } catch (e) {
     sys("Could not load config: " + (e?.message ?? e), "err");
   }
@@ -492,6 +499,27 @@ async function loadConfig() {
 
 let totalMoves = 0;
 let lastMoveTimer = null;
+let keyMap = null;                  // layer state; set once the config loads
+let pressQueue = Promise.resolve(); // keeps system-wide presses in order
+
+/** Press a layout key: in this page, or system-wide through the local server. */
+function outputKey(key) {
+  if (config.output !== "system") {
+    typeKey(key, testInput);
+    return;
+  }
+  const press = pressQueue.then(async () => {
+    const r = await fetch("api/press", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ key }),
+    });
+    const res = await r.json().catch(() => ({}));
+    if (!r.ok || !res.ok) throw new Error(res.error ?? `HTTP ${r.status}`);
+  });
+  pressQueue = press.catch(() => {});
+  return press;
+}
 
 function showLastMove(s) {
   const el = $("lastMove");
@@ -507,50 +535,48 @@ function showLastMove(s) {
   lastMoveTimer = setTimeout(() => (el.style.opacity = ".25"), 1500);
 }
 
-async function postMove(moveStr) {
+function postMove(moveStr) {
   const row = logs.logMoves.add([[moveStr, "mv-name"], " ", ["…", "muted"]]);
-  try {
-    const r = await fetch("/api/move", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ move: moveStr }),
-    });
-    const res = await r.json();
-    const result = row.lastChild;
-    result.className = "";
-    result.replaceChildren();
-    const arrow = document.createElement("span");
-    arrow.className = "arrow";
-    arrow.textContent = "→ ";
-    const tag = document.createElement("span");
-    tag.className = "tag " + (res.action ?? "error");
-
-    if (!res.ok) {
-      tag.textContent = "error";
-      sys("Server error: " + res.error, "err");
-    } else if (res.action === "key") {
-      tag.textContent = prettyKey(res.value);
-      logs.logOutput.add([["key ", "muted"], [prettyKey(res.value), "tag key"], ["  via " + moveStr + " on ", "muted"], [res.layer_before, "layer-name"]]);
-    } else if (res.action === "layer") {
-      tag.textContent = res.value;
-      logs.logOutput.add([["layer ", "muted"], [res.layer_before, "layer-name"], [" → ", "arrow"], [res.value, "layer-name"]]);
-    } else if (res.action === "none") {
-      tag.textContent = "unmapped";
-    } else {
-      tag.textContent = "error";
-      sys("Move handling error: " + res.value, "err");
-    }
-    result.append(arrow, tag);
-
-    if (res.ok) {
-      flashMove(moveStr, res.layer_before);
-      // let the flash register before swapping to the new layer's mapping
-      if (res.layer !== currentLayer) layerTimer = setTimeout(() => setLayer(res.layer), 160);
-    }
-  } catch (e) {
-    row.lastChild.textContent = "failed";
+  if (!keyMap) {
+    row.lastChild.textContent = "ignored";
     row.lastChild.className = "err";
-    sys("POST failed: " + (e?.message ?? e), "err");
+    sys("Move ignored: the mapping hasn't loaded", "err");
+    return;
+  }
+  const res = keyMap.handleMove(moveStr);
+
+  const result = row.lastChild;
+  result.className = "";
+  result.replaceChildren();
+  const arrow = document.createElement("span");
+  arrow.className = "arrow";
+  arrow.textContent = "→ ";
+  const tag = document.createElement("span");
+  tag.className = "tag " + res.action;
+
+  if (res.action === "key") {
+    tag.textContent = prettyKey(res.value);
+    logs.logOutput.add([["key ", "muted"], [prettyKey(res.value), "tag key"], ["  via " + moveStr + " on ", "muted"], [res.layer_before, "layer-name"]]);
+    try {
+      outputKey(res.value)?.catch((e) => sys(`Pressing ${prettyKey(res.value)} failed: ` + (e?.message ?? e), "err"));
+    } catch (e) {
+      sys(`Typing ${prettyKey(res.value)} failed: ` + (e?.message ?? e), "err");
+    }
+  } else if (res.action === "layer") {
+    tag.textContent = res.value;
+    logs.logOutput.add([["layer ", "muted"], [res.layer_before, "layer-name"], [" → ", "arrow"], [res.value, "layer-name"]]);
+  } else if (res.action === "none") {
+    tag.textContent = "unmapped";
+  } else {
+    tag.textContent = "error";
+    sys("Move handling error: " + res.value, "err");
+  }
+  result.append(arrow, tag);
+
+  if (res.action !== "error") {
+    flashMove(moveStr, res.layer_before);
+    // let the flash register before swapping to the new layer's mapping
+    if (res.layer !== currentLayer) layerTimer = setTimeout(() => setLayer(res.layer), 160);
   }
 }
 

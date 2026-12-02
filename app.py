@@ -1,126 +1,133 @@
-from flask import Flask, request, jsonify, render_template, send_from_directory
-from pynput.keyboard import Key, Controller
-import re
+"""Local server for the cube keyboard.
+
+By default the cube types into the web page only, exactly like the static site
+(see build.py). With --system-keys the server presses the keys on this machine
+instead, so the cube types into whatever window has focus.
+
+    python app.py                  # type into the page
+    python app.py --system-keys    # type system-wide (needs pynput and a desktop session)
+"""
+import argparse
+import ipaddress
 import logging
-import webbrowser
 import os
+import webbrowser
+
 import yaml
+from flask import Flask, jsonify, render_template, request
 
-logging.getLogger("werkzeug").setLevel(logging.WARNING)
+HERE = os.path.dirname(os.path.abspath(__file__))
+DEFAULT_LAYOUT = os.path.join(HERE, "my-layout-v4.yaml")
 
-app = Flask(__name__, static_folder="static", template_folder="templates")
-# keep the YAML's layer order (top, middle, bottom) instead of sorting keys alphabetically
-app.json.sort_keys = False
-
-keyboard = Controller()
-
-def press(button):
-    keyboard.press(button)
-    keyboard.release(button)
+# Must match SPECIAL_KEYS in static/keymap.js.
+SPECIAL_KEYS = ("backspace", "space", "enter", "tab")
 
 
-class Session:
+def load_layout(path):
+    """Read a layout YAML file into the config the page loads as config.json."""
+    with open(path, encoding="utf-8") as file:
+        config = yaml.safe_load(file)
+    if "initial_layer" not in config:
+        raise ValueError(f"No initial_layer specified in {path}")
+    return {"initial_layer": config["initial_layer"], "layers": config.get("layers", {})}
+
+
+def layout_keys(config):
+    """Every key the layout can press (mapped values that aren't layer names)."""
+    layers = config["layers"]
+    return {str(v) for layer in layers.values() for v in (layer or {}).values()
+            if v is not None and v not in layers}
+
+
+class SystemKeyboard:
+    """Presses keys on this machine, in whichever window has focus."""
+
     def __init__(self):
-        config_path = os.path.join(os.path.dirname(__file__), 'my-layout-v4.yaml')
-        with open(config_path, 'r') as file:
-            self.config = yaml.safe_load(file)
+        # Imported here so the default mode runs without pynput or a display.
+        from pynput.keyboard import Controller, Key
+        self._keyboard = Controller()
+        self._key = Key
 
-        if 'initial_layer' not in self.config:
-            raise ValueError("No initial_layer specified in config file")
-        self.current_layer = self.config['initial_layer']
-    
-    def get_move_mapping(self, move):
-        layers = self.config.get('layers', {})
-        current_layer_config = layers.get(self.current_layer, {})
-        return current_layer_config.get(move)
-    
-    def is_special_key(self, key_str):
-        return key_str.startswith('Key.')
-    
-    def is_layer_switch(self, mapping):
-        layers = self.config.get('layers', {})
-        return mapping in layers
-    
-    def press_key(self, key_str):
-        if self.is_special_key(key_str):
-            # Handle special keys like Key.backspace, Key.space, Key.enter
-            special_keys = {
-                'backspace': Key.backspace,
-                'space': Key.space,
-                'enter': Key.enter,
-                'tab': Key.tab
-            }
-            key_name = key_str.split('.')[1]
-            if key_name in special_keys:
-                press(special_keys[key_name])
-            else:
-                print(f"Unknown special key: {key_name}")
-                return
+    def press(self, key_str):
+        if key_str.startswith("Key."):
+            name = key_str[4:]
+            if name not in SPECIAL_KEYS:
+                raise ValueError(f"Unknown special key: {name}")
+            key = getattr(self._key, name)
         else:
-            # Handle regular character keys
-            press(key_str)
-
-        self.current_layer = self.config['initial_layer']
-
-    """
-    Handle a move based on the current state.
-    Returns a dict describing what happened, for display in the UI.
-    """
-    def handle_move(self, move: str):
-        result = {"move": move, "layer_before": self.current_layer, "action": "none", "value": None}
-        try:
-            mapping = self.get_move_mapping(move)
-
-            if mapping is None:
-                print(f"No mapping found for move {move} on layer {self.current_layer}")
-            elif self.is_layer_switch(mapping):
-                # Switch to the new layer
-                print(f"Switching from layer {self.current_layer} to layer {mapping}")
-                self.current_layer = mapping
-                result.update(action="layer", value=mapping)
-            else:
-                # Press the mapped key
-                print(f"Pressing key: {mapping} for move {move} on layer {self.current_layer}")
-                self.press_key(mapping)
-                result.update(action="key", value=mapping)
-
-        except Exception as ex:
-            print("something didn't work", ex)
-            result.update(action="error", value=str(ex))
-
-        result["layer"] = self.current_layer
-        return result
-
-session = Session()
+            key = key_str
+        self._keyboard.press(key)
+        self._keyboard.release(key)
 
 
-@app.get("/")
-def index():
-    return render_template("index.html")
+def create_app(layout_path=DEFAULT_LAYOUT, system_keys=False):
+    app = Flask(__name__, static_folder="static", template_folder="templates")
+    # keep the YAML's layer order (top, middle, bottom) instead of sorting keys alphabetically
+    app.json.sort_keys = False
+    keyboard = SystemKeyboard() if system_keys else None
 
-@app.get("/api/config")
-def api_config():
-    return jsonify({
-        "initial_layer": session.config["initial_layer"],
-        "current_layer": session.current_layer,
-        "layers": session.config.get("layers", {}),
-    })
+    @app.get("/")
+    def index():
+        return render_template("index.html")
 
-@app.post("/api/move")
-def api_move():
-    data = request.get_json(silent=True) or {}
-    move = data.get("move", "")
+    @app.get("/config.json")
+    def config_json():
+        # Read on every request, so edits to the layout show up on reload.
+        config = load_layout(layout_path)
+        return jsonify({**config, "output": "system" if keyboard else "browser"})
+
+    if keyboard:
+        @app.post("/api/press")
+        def api_press():
+            # get_json only accepts application/json, which other sites can't send
+            # here without a CORS preflight this server never approves.
+            key = (request.get_json(silent=True) or {}).get("key")
+            if not isinstance(key, str) or key not in layout_keys(load_layout(layout_path)):
+                return jsonify({"ok": False, "error": f"Not a key in the layout: {key!r}"}), 400
+            try:
+                keyboard.press(key)
+            except Exception as ex:
+                print("Error pressing key:", ex)
+                return jsonify({"ok": False, "error": str(ex)}), 500
+            print(f"Pressed {key}")
+            return jsonify({"ok": True})
+
+    return app
+
+
+def is_loopback(host):
     try:
-        result = session.handle_move(move)
-        return jsonify({"ok": True, **result})
-    except Exception as ex:
-        print("Error handling move:", ex)
-        return jsonify({"ok": False, "error": str(ex)}), 500
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return host == "localhost"
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Serve the cube keyboard web UI.")
+    parser.add_argument("--system-keys", action="store_true",
+                        help="press keys system-wide on this machine instead of typing into the page")
+    parser.add_argument("--layout", default=DEFAULT_LAYOUT, help="layout YAML file (default: %(default)s)")
+    parser.add_argument("--host", default="127.0.0.1", help="address to listen on (default: %(default)s)")
+    parser.add_argument("--port", type=int, default=8000, help="port to listen on (default: %(default)s)")
+    parser.add_argument("--no-browser", action="store_true", help="don't open the UI in a browser")
+    parser.add_argument("--debug", action="store_true", help="run Flask in debug mode with auto-reload")
+    args = parser.parse_args()
+
+    load_layout(args.layout)  # fail fast on a bad layout
+    if args.system_keys and not is_loopback(args.host):
+        print(f"Warning: --system-keys on {args.host} lets anyone who can reach it type on this machine.")
+
+    logging.getLogger("werkzeug").setLevel(logging.WARNING)
+    app = create_app(args.layout, system_keys=args.system_keys)
+
+    url = f"http://{'127.0.0.1' if args.host in ('0.0.0.0', '::') else args.host}:{args.port}/"
+    print(f"Cube keyboard on {url} ({'system-wide keys' if args.system_keys else 'typing into the page'})")
+    # Open the browser only on the initial run, not again from the reloader.
+    if not args.no_browser and not os.environ.get("WERKZEUG_RUN_MAIN"):
+        webbrowser.open_new(url)
+
+    app.run(host=args.host, port=args.port, debug=args.debug)
+
 
 if __name__ == "__main__":
-    # Open in browser only on the initial run, not on the reloader
-    if not os.environ.get("WERKZEUG_RUN_MAIN"):
-        webbrowser.open_new('http://127.0.0.1:8000/')
-        
-    # Run the dev server
-    app.run(host="127.0.0.1", port=8000, debug=True)
+    main()
